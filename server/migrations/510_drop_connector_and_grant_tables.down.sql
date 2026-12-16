@@ -1,0 +1,4 @@
+-- Intentionally empty. The dropped tables carried live user data (personal
+-- credentials, accepted shares) that this migration deliberately discards;
+-- recreating empty tables would silently look like "nothing was configured"
+-- and is worse than requiring a restore from backup.

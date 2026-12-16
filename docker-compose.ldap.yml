@@ -1,0 +1,102 @@
+# Independent employee deployment. Build both images and the matching daemon.
+# Ports default to loopback; test deployments can select a private frontend IP.
+name: multica-ldap
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: multica
+      POSTGRES_USER: multica
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U multica -d multica"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redisdata:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  backend:
+    image: multica-ldap-backend:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ldap-dev
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:${LDAP_BACKEND_PORT:-28097}:8080"
+      # Prometheus scrape endpoint. The mapping is inert until METRICS_ADDR is
+      # set; when it is, the listener stays on the host loopback.
+      - "127.0.0.1:${METRICS_PORT:-29097}:9090"
+    volumes:
+      - uploads:/app/data/uploads
+      - ./deploy/ldap/certs:/app/ldap-certs:ro
+    environment:
+      DATABASE_URL: postgres://multica:${POSTGRES_PASSWORD}@postgres:5432/multica?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?Set a strong signing key}
+      PORT: "8080"
+      APP_ENV: production
+      AUTH_PROVIDER: ldap
+      FRONTEND_ORIGIN: ${MULTICA_APP_URL:?Set the HTTPS frontend origin}
+      MULTICA_APP_URL: ${MULTICA_APP_URL}
+      MULTICA_DAEMON_SERVER_URL: ${MULTICA_DAEMON_SERVER_URL:?Set the externally reachable HTTPS API URL}
+      LDAP_URL: ${LDAP_URL:?Set LDAP URL}
+      LDAP_DIRECTORY_ID: ${LDAP_DIRECTORY_ID:?Set a permanent directory identifier}
+      LDAP_MODE: ${LDAP_MODE:-search}
+      LDAP_DN_TEMPLATE: ${LDAP_DN_TEMPLATE:-}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      LDAP_CA_FILE: ${LDAP_CA_FILE:-}
+      LDAP_LOGIN_ATTRIBUTE: ${LDAP_LOGIN_ATTRIBUTE:?Set login attribute}
+      LDAP_SUBJECT_ATTRIBUTE: ${LDAP_SUBJECT_ATTRIBUTE:?Set entryUUID or objectGUID}
+      LDAP_NAME_ATTRIBUTE: ${LDAP_NAME_ATTRIBUTE:?Set display name attribute}
+      LDAP_EMAIL_ATTRIBUTE: ${LDAP_EMAIL_ATTRIBUTE:?Set email attribute}
+      LDAP_ENABLED_FILTER: ${LDAP_ENABLED_FILTER:-}
+      RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES:-}
+      # Per-user personal variables (tokens/accounts an agent uses when it
+      # acts for the invoker). Optional: unset keeps the feature disabled;
+      # rotate independently of other secrets. Value is base64 for 32 bytes.
+      MULTICA_CREDENTIAL_SECRET_KEY: ${MULTICA_CREDENTIAL_SECRET_KEY:-}
+      # GitLab host for the server-proxied merge-request API. Required for the
+      # proxy; internal/loopback hosts stay refused unless explicitly allowed.
+      MULTICA_GITLAB_HOST: ${MULTICA_GITLAB_HOST:-}
+      MULTICA_GITLAB_ALLOW_PRIVATE_HOSTS: ${MULTICA_GITLAB_ALLOW_PRIVATE_HOSTS:-}
+      # Organisation skill registry (SkillHub). The base URL alone enables
+      # anonymous PUBLIC reads; the token is optional and only needed for
+      # non-public skills / the higher authenticated rate limit.
+      MULTICA_SKILLHUB_BASE_URL: ${MULTICA_SKILLHUB_BASE_URL:-}
+      MULTICA_SKILLHUB_TOKEN: ${MULTICA_SKILLHUB_TOKEN:-}
+      # Prometheus listener. Empty = off (the /metrics route is not served by
+      # the API port; it is a separate listener). Set to 0.0.0.0:9090 inside
+      # the container; the host mapping above keeps it loopback-only.
+      METRICS_ADDR: ${METRICS_ADDR:-}
+    restart: unless-stopped
+  frontend:
+    image: multica-ldap-web:local
+    build: {context: ., dockerfile: Dockerfile.web}
+    depends_on: [backend]
+    ports: ["${LDAP_FRONTEND_BIND_ADDRESS:-127.0.0.1}:${LDAP_FRONTEND_PORT:-28098}:3000"]
+    volumes:
+      - ${LDAP_CLI_DOWNLOAD_DIR:-./deploy/ldap/cli}:/app/apps/web/public/cli-downloads:ro
+    environment:
+      REMOTE_API_URL: http://backend:8080
+      HOSTNAME: 0.0.0.0
+    restart: unless-stopped
+volumes:
+  pgdata:
+  redisdata:
+  uploads:

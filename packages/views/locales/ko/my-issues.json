@@ -1,0 +1,27 @@
+{
+  "page": {
+    "breadcrumb": "내 태스크",
+    "workspace_fallback": "워크스페이스",
+    "empty_title": "아직 태스크가 없습니다",
+    "empty_description": "나에게 할당되었거나, 내가 만들었거나, 내 에이전트와 스쿼드가 관련된 태스크가 여기에 표시됩니다."
+  },
+  "header": {
+    "scope": {
+      "all_label": "전체",
+      "agents_description": "내 에이전트와 스쿼드에 배정된 태스크"
+    },
+    "issue_count_other": "태스크 {{count}}개",
+    "grouping": "그룹화",
+    "group_status": "상태",
+    "group_assignee": "담당자",
+    "ordering": "정렬",
+    "ascending": "오름차순",
+    "descending": "내림차순",
+    "view_board": "보드 보기",
+    "view_label": "보기",
+    "sort_manual": "수동"
+  },
+  "errors": {
+    "move_failed": "태스크를 이동하지 못했습니다"
+  }
+}

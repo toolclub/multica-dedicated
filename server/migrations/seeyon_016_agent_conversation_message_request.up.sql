@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS seeyon_agent_conversation_message_request_unique ON seeyon_agent_conversation_message(operation_id,attempt,request_key);

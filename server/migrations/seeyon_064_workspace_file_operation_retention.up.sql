@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY IF NOT EXISTS seeyon_workspace_file_operation_retention ON seeyon_workspace_file_operation (created_at);

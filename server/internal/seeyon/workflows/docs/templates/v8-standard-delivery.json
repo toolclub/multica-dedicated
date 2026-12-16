@@ -1,0 +1,324 @@
+{
+  "name": "V8 标准小队开发工作流",
+  "graph": {
+    "nodes": [
+      {
+        "id": "product_design",
+        "title": "产品设计",
+        "description": "明确本次产品目标、用户场景、范围与不做事项、业务规则和验收标准。已有有效产品资料可作为输入，核对版本与适用范围；关键业务结论由人确认。完成后同时交给 UE、测试设计和各开发设计负责人。",
+        "assignee": null,
+        "position": {
+          "x": 0,
+          "y": 390
+        },
+        "deliverable": "PRD、业务流程、验收标准、待确认问题。\n将本次产品规格提交到项目的 spec 仓。规格放在产品一级目录/模块目录/版本号/ 下，例如 组织模型/通讯录/V8.3/。在子任务里上传可直接查看的规格文件，并关联 spec MR。",
+        "acceptance": "需求边界与验收标准明确，全部并行设计分支使用同一版产品输入。\n可打开 MR 并核对仓库、目标分支及目录。MR 里的规格与 Multica 中的产物是同一版本。"
+      },
+      {
+        "id": "ue_design",
+        "title": "UE 设计",
+        "description": "与测试设计、各开发设计并行，依据产品设计输出页面流程、交互状态、文案与异常反馈；标明对接口和数据的要求。只做本次需要的设计，现有规范可以直接引用。",
+        "assignee": null,
+        "position": {
+          "x": 340,
+          "y": 0
+        },
+        "deliverable": "页面或原型、交互说明、关键状态与接口诉求。",
+        "acceptance": "关键场景可理解、可实现，交互问题和依赖进入设计合并。"
+      },
+      {
+        "id": "test_design",
+        "title": "测试设计",
+        "description": "与 UE、各开发设计并行，依据产品验收标准形成接口、功能、异常、权限和回归用例；说明测试数据、环境和判定方式。这里交付测试设计，实际执行在部署之后。",
+        "assignee": null,
+        "position": {
+          "x": 340,
+          "y": 260
+        },
+        "deliverable": "测试范围、用例、预期结果、环境及数据要求。\n把新增或修改的测试用例提交到项目约定的 testcase 仓，并提 MR。在子任务中关联 MR，上传测试设计及用例覆盖说明。",
+        "acceptance": "用例对应需求和验收点；缺失条件明确列出，提交设计合并。\n子任务里能查看用例 MR、测试设计文件以及需求与用例的对应关系。\n测试设计验收不等脚本实现或真实执行；环境和数据缺口写明接手的验证节点。"
+      },
+      {
+        "id": "frontend_design",
+        "title": "开发设计 · 前端",
+        "description": "与 UE、测试设计、后端设计并行，由前端设计负责人梳理页面实现、接口消费、状态与错误处理、配置及兼容影响。与后端对齐接口，但不等待其设计节点结束才开工。",
+        "assignee": null,
+        "position": {
+          "x": 340,
+          "y": 520
+        },
+        "deliverable": "前端实施方案、接口需求、模块分工与自测范围。\n在项目约定的设计文档仓提交前端设计 MR。子任务关联 MR 并上传前端方案，标明接口依赖、方案版本和未决项。",
+        "acceptance": "能指导开发；与 UE、后端和测试的分歧写清楚并交设计合并。\n能从 MR 打开实际修改的前端设计文件，且版本与 Multica 产物一致。\n本轮设计验收通过即可结单；目标构建由部署接手，实际请求和入口范围交相应测试节点验证。"
+      },
+      {
+        "id": "backend_design",
+        "title": "开发设计 · 后端",
+        "description": "与 UE、测试设计、前端设计并行，覆盖本次涉及的 V8 平台服务、业务模块及集成：接口、数据和迁移、组织与权限、事务并发、外部协议及部署依赖。以本次绑定项目的实际仓库和基线为准。需要多个开发负责人时可复制为同层设计节点，所有分支都汇入设计合并。",
+        "assignee": null,
+        "position": {
+          "x": 340,
+          "y": 780
+        },
+        "deliverable": "后端实施方案、接口与数据合同、迁移及风险说明。\n在项目约定的设计文档仓提交后端设计 MR。子任务关联 MR 并上传后端方案，包含接口合同、数据变更、迁移与回退。",
+        "acceptance": "外部协议有证据，跨仓接口与权限清楚；未确定内容显式列入合并与澄清。\n能从 MR 打开实际修改的后端设计文件，且版本与 Multica 产物一致。\n本轮设计验收通过即可结单；部署版本取证、实际权限和搜索范围验证交部署及对应测试节点。"
+      },
+      {
+        "id": "design_merge",
+        "title": "设计合并",
+        "description": "汇总全部并行设计分支，只产出一份一致的实施输入：统一名词、接口、字段、权限、数据、版本与验收口径，处理前后端、UE、测试之间的冲突。技术事实可查证，业务取舍与无法确认的事项整理给人工反向澄清，不在这里开始编码。",
+        "assignee": null,
+        "position": {
+          "x": 680,
+          "y": 390
+        },
+        "deliverable": "合并设计、接口合同、跨仓分工、澄清问题清单。\n记下启用入口和待验证事项，注明接手节点和负责人，附同一轮的设计 MR、附件与验收链接。",
+        "acceptance": "全部保留的设计分支已纳入；冲突有明确结论或可回答的问题，形成统一版本。\n影响开工的取舍留给人工澄清；部署后才取得的证据交验证节点，不重复审已经通过的设计。"
+      },
+      {
+        "id": "human_clarification",
+        "title": "人工反向澄清",
+        "description": "负责人必须选择本次业务或技术决策人。Mika 用简明流程图和问题清单说明准备实现的范围、关键取舍、输入版本、目标分支与验收标准，等待本人通过按钮或对话明确确认。未确认不进入实现；有改动时只退回受影响设计，经设计合并后再次确认。",
+        "assignee": null,
+        "position": {
+          "x": 1020,
+          "y": 390
+        },
+        "deliverable": "人工确认结论、已裁决问题和最终实施范围。",
+        "acceptance": "明确确认允许按该版合并设计实施；重要未决问题不得由 Agent 自行假定。",
+        "requires_confirmation": true
+      },
+      {
+        "id": "squad_implementation",
+        "title": "合并实现 · 红蓝军小队",
+        "description": "负责人必须选择开发小队（squad），只保留这一个实现节点，不再把每个开发人、仓库或代码检视拆成一串实现节点。小队负责人依据已确认设计给红军、蓝军分配明确仓库/文件边界和可写资源，两方实际实现、必要单测、交叉审查并修复；共享同一目标与接口合同，避免同时改同一路径。使用本次确定的代码基线和独立工作分支，按仓提交可审阅 MR。这里的“合并实现”指合并为一个小队协作阶段，不代表自动合并 Git 分支或 MR。",
+        "assignee": null,
+        "position": {
+          "x": 1360,
+          "y": 390
+        },
+        "deliverable": "各仓 MR、固定提交 SHA、实现说明、必要单测及红蓝互审记录、部署交接。\n每个实际修改的代码仓都要有可审阅的 MR。在子任务关联全部 MR，上传实现与验证说明，逐仓记录候选提交 SHA、检查结果及部署交接。",
+        "acceptance": "任务确有代码产出，必要检查和互审可核查；已知缺陷与未验证项明确，交付统一可检视和部署的候选版本。\n核对改动仓库与 MR 一一对应。只有 commit、分支名或口头说明时，当前交付未齐。"
+      },
+      {
+        "id": "mr_review",
+        "title": "MR 检视",
+        "description": "红蓝军小队交付候选后，先对各仓固定提交做独立 MR 检视，核查需求覆盖、前后端接线、权限与并发、迁移和测试证据。负责人应独立于被检视实现，不能只引用实现者自评。发现阻断问题时交原小队修复，再按新提交复检；检视通过或遗留项得到人工明确处置后，才进入部署。旧报告不能代表新版本。",
+        "assignee": null,
+        "position": {
+          "x": 1700,
+          "y": 390
+        },
+        "deliverable": "各仓 MR 检视结论、缺陷证据、复检 SHA。",
+        "acceptance": "检视覆盖本次各仓候选 SHA，阻断项已修复或得到人工明确处置，给出可进入部署的结论；检视本身不自动授权 Git 合并。"
+      },
+      {
+        "id": "deployment",
+        "title": "部署",
+        "description": "MR 检视完成并允许进入部署后，将已检视的同一候选提交部署到本次已授权的验证环境。核对实际镜像/提交、配置、数据库迁移、项目绑定资源与必要依赖，交付地址、版本和健康检查结果。部署完成并确认环境可用后，才同时启动各测试验证节点。部署不默认授权合入主干或切换生产；候选代码发生变化时先复检受影响改动，再重新部署并更新版本清单。\n先查同一候选版本是否已有可复用的构建和部署记录。已有授权直接执行；入口会同时触发未授权的部署时，只请能授权的人确认具体环境和提交。",
+        "assignee": null,
+        "position": {
+          "x": 2040,
+          "y": 390
+        },
+        "deliverable": "可验证环境、实际部署 SHA/镜像、迁移与健康检查、回退说明。",
+        "acceptance": "已部署版本与 MR 检视候选一致，环境真实可访问、健康检查通过，可供测试验证；缺凭据或依赖时明确阻塞，不能把代码已合入当作已部署。"
+      },
+      {
+        "id": "api_validation",
+        "title": "测试验证 · 接口",
+        "description": "部署完成并确认实际版本可用后，依据有效测试设计验证接口、业务断言、权限、异常、并发和必要回归；与功能测试并行，二者之间没有先后依赖。记录真实请求结果、数据准备与清理，区分单测、桩测和真实联调；未执行不记通过。发现代码缺陷时交原小队修复，受影响改动经 MR 复检、重新部署后再回归。\n继续补齐本职和授权范围内能补的脚本、测试数据、请求和独立预期，先执行条件齐备的用例；外部身份、权限或数据缺失只阻塞受影响的用例。",
+        "assignee": null,
+        "position": {
+          "x": 2380,
+          "y": 260
+        },
+        "deliverable": "接口用例结果、版本、缺陷与回归证据。\n分开列通过、失败和未执行；说明哪些用例受影响、交谁补条件、补齐后如何复跑。",
+        "acceptance": "本次接口范围有明确结论；无相关变化时有不适用依据，阻断项已修复回归或由人工明确处置。"
+      },
+      {
+        "id": "functional_validation",
+        "title": "测试验证 · 功能",
+        "description": "部署完成并确认实际版本可用后，依据有效用例验证页面、交互与端到端业务流程；与接口测试并行，二者之间没有先后依赖，必要时补充截图或操作记录。需要更多测试负责人时可复制同层节点，统一从部署出发、汇入人工放行。发现代码缺陷时交原小队修复，受影响改动经 MR 复检、重新部署后再回归。",
+        "assignee": null,
+        "position": {
+          "x": 2380,
+          "y": 520
+        },
+        "deliverable": "功能测试结果、关键截图或操作证据、缺陷与回归记录。",
+        "acceptance": "用例和真实执行一致；通过、失败、阻塞及跳过依据清楚，不能用旧版本结果替代当前版本。"
+      },
+      {
+        "id": "human_release",
+        "title": "人工放行",
+        "description": "负责人必须选择本次业务或交付决策人。全部保留测试验证分支完成后，汇总当前版本的测试、MR 检视和部署结果，核对验收标准、遗留问题及豁免，由本人通过按钮或对话明确放行或驳回与范围。不能只因一个测试分支完成就放行；放行完成后才进入复盘。放行不自动等于授权 Git 合并或生产发布，具体动作按本次交付约定执行。",
+        "assignee": null,
+        "position": {
+          "x": 2720,
+          "y": 390
+        },
+        "deliverable": "人工放行结论、适用版本、遗留风险与后续安排。",
+        "acceptance": "所有必要分支结果齐备，放行由本人明确给出；未通过则退回受影响实现或测试，不伪造通过。",
+        "requires_confirmation": true
+      },
+      {
+        "id": "retrospective",
+        "title": "复盘",
+        "description": "通常由本次 Mika 或协调者完成。基于父子任务、工作流节点、MR、检视、部署、测试和人工结论，总结实际流程、红蓝协作效果、返工原因及后续改进；汇总产物链接与未完成事项，不再创建无关工作或擅自修改 Agent 配置。",
+        "assignee": null,
+        "position": {
+          "x": 3060,
+          "y": 390
+        },
+        "deliverable": "交付汇总、实际流程图、复盘与改进建议。",
+        "acceptance": "结论可追溯到本次实际记录；清楚区分已交付、已验证和后续事项。"
+      }
+    ],
+    "edges": [
+      {
+        "id": "dep_product_design__ue_design",
+        "source": "product_design",
+        "target": "ue_design",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_ue_design__design_merge",
+        "source": "ue_design",
+        "target": "design_merge",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_product_design__test_design",
+        "source": "product_design",
+        "target": "test_design",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_test_design__design_merge",
+        "source": "test_design",
+        "target": "design_merge",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_product_design__frontend_design",
+        "source": "product_design",
+        "target": "frontend_design",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_frontend_design__design_merge",
+        "source": "frontend_design",
+        "target": "design_merge",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_product_design__backend_design",
+        "source": "product_design",
+        "target": "backend_design",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_backend_design__design_merge",
+        "source": "backend_design",
+        "target": "design_merge",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_design_merge__human_clarification",
+        "source": "design_merge",
+        "target": "human_clarification",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_human_clarification__squad_implementation",
+        "source": "human_clarification",
+        "target": "squad_implementation",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_squad_implementation__mr_review",
+        "source": "squad_implementation",
+        "target": "mr_review",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_deployment__api_validation",
+        "source": "deployment",
+        "target": "api_validation",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_api_validation__human_release",
+        "source": "api_validation",
+        "target": "human_release",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_deployment__functional_validation",
+        "source": "deployment",
+        "target": "functional_validation",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_functional_validation__human_release",
+        "source": "functional_validation",
+        "target": "human_release",
+        "kind": "dependency"
+      },
+      {
+        "id": "dep_human_release__retrospective",
+        "source": "human_release",
+        "target": "retrospective",
+        "kind": "dependency"
+      },
+      {
+        "id": "feedback_human_clarification__product_design",
+        "source": "human_clarification",
+        "target": "product_design",
+        "kind": "feedback",
+        "label": "需求范围需调整"
+      },
+      {
+        "id": "feedback_human_clarification__design_merge",
+        "source": "human_clarification",
+        "target": "design_merge",
+        "kind": "feedback",
+        "label": "合并设计需修订"
+      },
+      {
+        "id": "feedback_mr_review__squad_implementation",
+        "source": "mr_review",
+        "target": "squad_implementation",
+        "kind": "feedback",
+        "label": "检视缺陷返修"
+      },
+      {
+        "id": "feedback_api_validation__squad_implementation",
+        "source": "api_validation",
+        "target": "squad_implementation",
+        "kind": "feedback",
+        "label": "接口缺陷返修"
+      },
+      {
+        "id": "feedback_functional_validation__squad_implementation",
+        "source": "functional_validation",
+        "target": "squad_implementation",
+        "kind": "feedback",
+        "label": "功能缺陷返修"
+      },
+      {
+        "id": "feedback_human_release__squad_implementation",
+        "source": "human_release",
+        "target": "squad_implementation",
+        "kind": "feedback",
+        "label": "验收驳回需修订"
+      },
+      {
+        "id": "dep_mr_review__deployment",
+        "source": "mr_review",
+        "target": "deployment",
+        "kind": "dependency"
+      }
+    ],
+    "description": "V8 标准小队开发流程：产品设计 → 并行 UE / 测试设计 / 各开发设计 → 设计合并 → 人工反向澄清 → 单一红蓝军开发小队合并实现 → MR 检视 → 部署 → 并行测试验证 → 人工放行 → 复盘。\n模板预填标题、描述、交付物与完成标准，负责人全部留空；加载后先绑定本次项目，逐个确认人、Agent 或小队，再与 Mika 对话说明需求。人工反向澄清和人工放行须指定成员；合并实现只指定开发小队，红蓝任务分工在该阶段内协调，不再铺开冗长的实现节点。项目资源、仓库、代码基线、分支/版本、环境及交付约定填在本次工作流补充说明，不固化旧项目或旧任务。\n默认开发设计分为前端、后端两路，与 UE、测试设计处于同一并行层；若涉及更多开发设计负责人，可复制同层节点，连接“产品设计 → 新设计节点 → 设计合并”。默认接口、功能两路验证；可按测试领域复制同层节点，连接“部署 → 新测试节点 → 人工放行”。不适用的节点应在开始前明确删减并修正连接，不能假做通过；设计合并和放行必须汇总全部保留分支。\nMika 先读取当前参考图、绑定项目和真实任务，展示本次具体编排方案，与用户对话确认后再创建或安排任务；节点状态由关联 Issue 的真实状态驱动，画布本身不执行节点。人工澄清未确认，不进入实现。后半段严格按“小队实现 → MR 检视 → 部署 → 并行测试验证 → 人工放行 → 复盘”推进：检视通过后部署，部署完成后测试，全部保留测试分支结果齐备后人工放行，再复盘。MR 检视与部署不再并行。需要隔离环境时由部署负责人按授权准备。\n中途增删节点、换人或返工，先更新当前参考并核对任务关联，再由 Mika 调整真实任务；保留原任务、评论和产物历史，不能只改画布就宣称已停止旧执行。返工只重做受影响范围，代码变更后使对应旧检视/部署/测试结果失效，重新关联或记录新一轮提交和回归；互不受影响的已完成分支不必重跑。连续两轮同类返工仍未解决时交人工决策，避免空转。\n发布模板只提供工作区内可复用计划，不会启动任务、派工、合并代码或部署。\n使用「做需求」发起时，以需求信息卡片的项目、版本和模块为准。仓库或目标分支未约定时先向发起人澄清。要求提 MR 的节点必须在对应子任务关联真实 MR 并上传交付文件或验证说明。缺少权限、未创建 MR 或未上传产物时，说明缺项和原因，保留待交付。MR 可供评审即满足提交通道要求，合并与放行沿用各自节点的规则。"
+  }
+}

@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS seeyon_workflow_config_unique_idx;

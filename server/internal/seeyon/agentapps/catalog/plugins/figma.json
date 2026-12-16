@@ -1,0 +1,112 @@
+{
+  "id": "figma",
+  "name": "Figma",
+  "endpoint": "https://mcp.figma.com/mcp",
+  "description": "Read designs, create editable Figma content, and work with FigJam and Slides.",
+  "icon": "figma",
+  "website": "https://www.figma.com",
+  "developer": "Figma",
+  "author": "Figma",
+  "category": "design",
+  "version": "2.2.174",
+  "supported_providers": [],
+  "source": "https://github.com/figma/mcp-server-guide",
+  "source_revision": "19be8d51c6a2f8ca949d33e5cd8e9662c5d243e8",
+  "skills": [
+    "figma-code-connect",
+    "figma-code-workflows",
+    "figma-create-new-file",
+    "figma-design-to-code",
+    "figma-generate-design",
+    "figma-generate-diagram",
+    "figma-generate-library",
+    "figma-generative-plugins",
+    "figma-implement-motion",
+    "figma-shaders",
+    "figma-spec",
+    "figma-swiftui",
+    "figma-use",
+    "figma-use-figjam",
+    "figma-use-motion",
+    "figma-use-slides"
+  ],
+  "skill_details": [
+    {
+      "name": "figma-code-connect",
+      "description": "Map design components to code implementations."
+    },
+    {
+      "name": "figma-code-workflows",
+      "description": "Coordinate design and implementation workflows."
+    },
+    {
+      "name": "figma-create-new-file",
+      "description": "Create Figma Design, FigJam, or Slides files."
+    },
+    {
+      "name": "figma-design-to-code",
+      "description": "Implement interfaces from Figma designs."
+    },
+    {
+      "name": "figma-generate-design",
+      "description": "Create editable screens using design system components."
+    },
+    {
+      "name": "figma-generate-diagram",
+      "description": "Create diagrams and flowcharts."
+    },
+    {
+      "name": "figma-generate-library",
+      "description": "Build reusable components and design tokens."
+    },
+    {
+      "name": "figma-generative-plugins",
+      "description": "Create generative plugins for Figma."
+    },
+    {
+      "name": "figma-implement-motion",
+      "description": "Translate design motion into application code."
+    },
+    {
+      "name": "figma-shaders",
+      "description": "Create and update shaders."
+    },
+    {
+      "name": "figma-spec",
+      "description": "Read and update design specifications."
+    },
+    {
+      "name": "figma-swiftui",
+      "description": "Connect Figma designs and SwiftUI implementation."
+    },
+    {
+      "name": "figma-use",
+      "description": "Use the Figma Plugin API for canvas operations."
+    },
+    {
+      "name": "figma-use-figjam",
+      "description": "Work with FigJam boards."
+    },
+    {
+      "name": "figma-use-motion",
+      "description": "Animate Figma content."
+    },
+    {
+      "name": "figma-use-slides",
+      "description": "Create and edit Figma Slides content."
+    }
+  ],
+  "default_authorization_provider": "claude",
+  "authorization_fallbacks": [
+    "opencode",
+    "codex-managed"
+  ],
+  "authorization_providers": {},
+  "task_instructions": "When creating or updating a visual Figma design, deliver the editable Figma file link. For chat tasks, also export the finished frame as a PNG with download_assets, save it in the task output directory, and use multica attachment upload on that local file. Include the returned image Markdown in the reply. Use get_screenshot for visual verification, not as a replacement for an editable design. Never expose temporary signed export URLs in the final reply. If export or upload is unavailable, report that limitation explicitly.",
+  "authorization": {
+    "host": "www.figma.com",
+    "path": "/oauth/mcp",
+    "issuer": "https://api.figma.com"
+  },
+  "legacy_connector_support": true
+}

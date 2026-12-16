@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local fifteen-node workflow UI verification fixture (no credentials)",
+  "type": "object",
+  "required": ["workspaceId", "workspaceSlug", "referenceId", "parentIssueId", "projectId", "nodeCount", "accounts", "nodes", "probes"],
+  "properties": {
+    "workspaceId": { "type": "string", "minLength": 1 },
+    "workspaceSlug": { "type": "string", "minLength": 1 },
+    "referenceId": { "type": "string", "minLength": 1 },
+    "parentIssueId": { "type": "string", "minLength": 1 },
+    "projectId": { "type": "string", "minLength": 1 },
+    "nodeCount": { "const": 15 },
+    "stage": { "type": "string" },
+    "expectedExecutionState": { "enum": ["unconfirmed", "active", "paused", "completed"] },
+    "accounts": {
+      "type": "object", "required": ["owner", "viewer"], "additionalProperties": false,
+      "properties": {
+        "owner": { "$ref": "#/$defs/account" },
+        "viewer": { "$ref": "#/$defs/account" }
+      }
+    },
+    "nodes": {
+      "type": "array", "minItems": 15, "maxItems": 15,
+      "items": {
+        "type": "object", "required": ["id", "title", "assigneeType", "assigneeName"], "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "assigneeType": { "enum": ["member", "agent", "squad"] },
+          "assigneeName": { "type": "string", "minLength": 1 },
+          "expectedState": { "$ref": "#/$defs/nodeState" }
+        }
+      }
+    },
+    "probes": {
+      "type": "object", "required": ["memberNodeId", "agentNodeId", "squadNodeId"], "additionalProperties": false,
+      "properties": {
+        "memberNodeId": { "type": "string", "minLength": 1 },
+        "agentNodeId": { "type": "string", "minLength": 1 },
+        "squadNodeId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "liveProbe": {
+      "description": "The driver advances this node only after the test writes live-ready.json; omit for static checkpoint screenshots.",
+      "type": "object", "required": ["nodeId", "expectedState"], "additionalProperties": false,
+      "properties": {
+        "nodeId": { "type": "string", "minLength": 1 },
+        "expectedState": { "$ref": "#/$defs/nodeState" },
+        "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 180000 }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "account": {
+      "type": "object", "required": ["username"], "additionalProperties": false,
+      "properties": { "username": { "type": "string", "minLength": 1 } }
+    },
+    "nodeState": { "enum": ["waiting", "ready", "running", "review", "accepted", "blocked", "released", "retired"] }
+  }
+}

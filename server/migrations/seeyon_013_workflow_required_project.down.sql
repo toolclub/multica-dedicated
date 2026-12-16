@@ -1,0 +1,2 @@
+-- Intentionally empty. Dropping the marker would misclassify new references
+-- as legacy after a rollback and allow projectless dispatch on re-upgrade.

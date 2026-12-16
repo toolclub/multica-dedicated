@@ -1,0 +1,4 @@
+-- name: SeeyonListActiveWorkflowExecutionsPage :many
+SELECT e.* FROM seeyon_workflow_execution e WHERE e.document_id>sqlc.arg(after_document_id)::uuid AND (e.state='active' OR EXISTS(SELECT 1 FROM seeyon_workflow_operation o WHERE o.workspace_id=e.workspace_id AND o.document_id=e.document_id AND o.kind IN ('takeover','replan') AND o.state IN ('pending','working','failed'))) ORDER BY e.document_id LIMIT 200;
+-- name: SeeyonListActiveWorkflowExecutionsInWorkspacePage :many
+SELECT e.* FROM seeyon_workflow_execution e WHERE e.workspace_id=sqlc.arg(workspace_id) AND e.document_id>sqlc.arg(after_document_id)::uuid AND (e.state='active' OR EXISTS(SELECT 1 FROM seeyon_workflow_operation o WHERE o.workspace_id=e.workspace_id AND o.document_id=e.document_id AND o.kind IN ('takeover','replan') AND o.state IN ('pending','working','failed'))) ORDER BY e.document_id LIMIT 200;

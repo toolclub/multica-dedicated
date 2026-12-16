@@ -1,0 +1,2 @@
+-- Keep immutable dispatch snapshots on rollback. Removing absence markers would
+-- allow an already-started task to adopt a newly attached plan on redelivery.

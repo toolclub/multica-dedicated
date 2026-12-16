@@ -1,0 +1,88 @@
+---
+title: Personal variables
+description: Store your own tokens and accounts once, then reference them from any agent with $NAME.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Personal variables ("My variables") are credentials that belong to **you**, not to a workspace. An agent references them as `$NAME`, and at run time Multica resolves the values of the **person who triggered the run** — never the agent owner's, never a shared workspace value. Store a token once and every agent you run, in any workspace you can access, uses it.
+
+## Where to configure
+
+**Settings → Personal → My variables.** Add a name and a value; the value is sent once and stored encrypted. The list shows only the name, a last-4 hint, status and timestamps — the value itself is never returned by the API. Click the eye to reveal a value once (recorded in an audit); saving an existing name overwrites it; revoking removes it.
+
+- **Name**: `[A-Z_][A-Z0-9_]*` — uppercase letters, digits and underscore, starting with a letter or underscore. Names are case-insensitive on some execution machines, so lowercase is rejected rather than normalized.
+- Reserved system names such as `PATH`, `HOME`, `SHELL` may be saved but are **ignored** when referenced.
+- **Expiry** is optional. An expired value stays listed (marked expired) but counts as *not configured* at run time until you refresh it.
+
+<Callout>
+Variables are per person. If two people run the same agent, each run uses its own triggerer's values; they do not share or overwrite each other.
+</Callout>
+
+## Reference a variable from agent instructions
+
+Write `$NAME` (or `${NAME}`) anywhere in an agent's **instructions**. Instruction references become **environment variables** in the run — the instruction text itself is not rewritten, so the value never appears in the prompt.
+
+```
+Deploy the service with $DEPLOY_TOKEN, then print the output of `git ls-remote`.
+```
+
+- Only names that are actually referenced are resolved and injected; a value you stored but never reference does not appear.
+- `\$NAME` is a literal `$NAME` (escape it when you mean the character).
+- If a referenced name is not configured (or expired, or cannot be decrypted), the run is **refused** — nothing runs until you configure it.
+
+## Reference a variable from MCP configuration
+
+In an agent's MCP configuration, `$NAME` is replaced **in place** before the configuration reaches the runtime (the value is substituted; the reference does not become an environment variable). This works in every string of the MCP entry: `env`, `headers`, `url` and `args`.
+
+Remote HTTP MCP with a bearer token:
+
+```json
+{
+  "mcpServers": {
+    "code-graph": {
+      "type": "http",
+      "url": "http://mcp.internal:8081/mcp",
+      "headers": { "Authorization": "Bearer $MCP_TOKEN" }
+    }
+  }
+}
+```
+
+Local (stdio) MCP that reads its own environment:
+
+```json
+{
+  "mcpServers": {
+    "local-tools": {
+      "command": "node",
+      "args": ["server.js"],
+      "env": { "API_KEY": "$API_KEY", "BASE_URL": "$SERVICE_URL" }
+    }
+  }
+}
+```
+
+A URL or argument can carry a reference too: `"url": "https://api.example.com/mcp?token=$API_KEY"`.
+
+<Callout type="warning">
+The name in the MCP config must be configured by **the person who runs the task**. If it is missing or expired, the trigger is refused with the missing name, and the agent's detail page lists it under "Required variables".
+</Callout>
+
+Workspace MCP servers that are **bound to an agent** are merged into its MCP config at dispatch; references in their configuration resolve the same way.
+
+## Conflicts, failures, and who takes effect
+
+- A referenced name that the agent also defines in its own **custom environment** is refused (the two would silently shadow each other) — rename one.
+- `GITLAB_TOKEN` is special: it never enters the run's environment. Git operations receive it through a temporary `GIT_ASKPASS` helper and merge-request operations go through the server-side proxy, so `git`/`mr` work without the token appearing in the process environment. Putting `$GITLAB_TOKEN` in an MCP header still substitutes the value.
+- An unattributed run (a scheduled Autopilot, a squad leader) has no person to take values from; it is neither injected nor blocked.
+
+## Security and trust boundary
+
+- Values are encrypted at rest and never returned by list endpoints; the eye reveal is explicit, owner-only, and audited.
+- **Sharing an agent shares the mechanism, not your values.** When a member of another workspace runs an agent you shared, *their* variables are used — but the run executes on **your** runtime, so their referenced values are delivered to your machine. Treat a shared agent whose instructions reference variables as exposing the invoker's credential to the publisher's machine; share only with people and machines you trust for that.
+
+## See also
+
+- [Create and configure an agent](/agents-create) — instructions, custom environment, MCP.
+- [Environment variables](/environment-variables) — self-hosting configuration (unrelated to personal variables).

@@ -1,0 +1,27 @@
+{
+  "page": {
+    "breadcrumb": "マイタスク",
+    "workspace_fallback": "ワークスペース",
+    "empty_title": "タスクはまだありません",
+    "empty_description": "自分に割り当てられたタスク、作成したタスク、または自分のエージェントやスクワッドが関わるタスクがここに表示されます。"
+  },
+  "header": {
+    "scope": {
+      "all_label": "すべて",
+      "agents_description": "自分のエージェントとスクワッドに割り当てられたタスク"
+    },
+    "issue_count_other": "{{count}} 件のタスク",
+    "grouping": "グループ化",
+    "group_status": "ステータス",
+    "group_assignee": "担当者",
+    "ordering": "並び順",
+    "ascending": "昇順",
+    "descending": "降順",
+    "view_board": "ボード表示",
+    "view_label": "表示",
+    "sort_manual": "手動"
+  },
+  "errors": {
+    "move_failed": "タスクを移動できませんでした"
+  }
+}

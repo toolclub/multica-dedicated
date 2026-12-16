@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS seeyon_agent_operation_request_unique;

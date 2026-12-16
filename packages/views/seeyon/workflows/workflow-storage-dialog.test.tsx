@@ -1,0 +1,46 @@
+import { expect, it, vi } from "vitest";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { defaultStorage } from "@multica/core/platform";
+import { createWorkflowDraftStore, emptyGraph, useWorkflowDraftStore } from "@multica/core/seeyon/workflows";
+import { renderWithI18n } from "../../test/i18n";
+import { IssueWorkflowReference } from "./workflow-attachment";
+
+const request=vi.hoisted(()=>vi.fn());
+vi.mock("@multica/core/api",async()=>({...(await vi.importActual("@multica/core/api")),api:{requestJSON:request}}));
+vi.mock("@multica/core/auth",()=>({useAuthStore:(selector:(state:unknown)=>unknown)=>selector({user:{id:"alice"}})}));
+vi.mock("./workflow-canvas",()=>({WorkflowCanvas:()=>null}));
+vi.mock("../../projects/components/project-picker",()=>({ProjectPicker:()=>null}));
+
+it("keeps the real modal mounted and its edit buffer unchanged through a same-scope external storage event",async()=>{
+  localStorage.clear();
+  useWorkflowDraftStore.setState({editors:{},references:{},backups:{},storageFailed:false});
+  const scope="ws:alice:issue:parent:parent";
+  const draft={name:"Sequential draft two",graph:emptyGraph(),dirty:true,picker:false,expanded:false,documentId:"ref",baseVersion:1};
+  useWorkflowDraftStore.getState().setEditorDraft(scope,draft);
+  const wire={id:"ref",workspace_id:"ws",kind:"reference",name:"Shared plan",version:1,graph:emptyGraph(),active_revision:1,active_graph:emptyGraph(),created_at:"now",updated_at:"now"};
+  request.mockImplementation(async(path:string)=>path.endsWith("/config")?{enabled:true}:path.endsWith("/execution")?{state:"unconfirmed",version:0,plan_hash:"hash",nodes:[]}:path.includes("/references?")?[wire]:wire);
+  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  renderWithI18n(<QueryClientProvider client={client}><IssueWorkflowReference wsId="ws" issueId="parent"/></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button",{name:/Workflow: Sequential draft two/}));
+  const modal=screen.getByRole("dialog");
+  const input=screen.getByRole("textbox",{name:"Workflow name"});
+  expect(input).toHaveValue("Sequential draft two");
+  const external=createWorkflowDraftStore(defaultStorage);
+  const externalSession=external.getState().beginEditorSession(scope);
+  const before=new Set(Object.keys(localStorage));
+  external.getState().setEditorDraft(scope,{...draft,name:"Concurrent alpha"},externalSession);
+  const changed=Object.keys(localStorage).find((key)=>key.includes(":v3:")&&!before.has(key))!;
+  act(()=>window.dispatchEvent(new StorageEvent("storage",{key:changed,newValue:localStorage.getItem(changed),storageArea:localStorage})));
+  expect(screen.getByRole("dialog")).toBe(modal);
+  expect(input).toHaveValue("Sequential draft two");
+  fireEvent.change(input,{target:{value:"Concurrent beta"}});
+  expect(screen.getByRole("dialog")).toBe(modal);
+  expect(input).toHaveValue("Concurrent beta");
+  fireEvent.click(screen.getByRole("button",{name:"Close"}));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  useWorkflowDraftStore.persist.rehydrate();
+  const state=useWorkflowDraftStore.getState();
+  expect([state.editors[scope]?.name,...(state.backups[scope]??[]).map((backup)=>backup.draft.name)]).toEqual(expect.arrayContaining(["Concurrent alpha","Concurrent beta"]));
+  client.clear();
+});

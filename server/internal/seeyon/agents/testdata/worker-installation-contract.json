@@ -1,0 +1,433 @@
+{
+  "operation": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "owner_id": "00000000-0000-4000-8000-000000000010",
+    "workspace_id": "00000000-0000-4000-8000-000000000020",
+    "kind": "install",
+    "selection": {
+      "local_root": "/tmp/plaza-worker-contract",
+      "install_mode": "new",
+      "product_line": "v8",
+      "full_access": true,
+      "name": "Fixture agent",
+      "workspace_id": "00000000-0000-4000-8000-000000000020",
+      "runtime_id": "00000000-0000-4000-8000-000000000030",
+      "helper_agent_id": "00000000-0000-4000-8000-000000000040",
+      "request_key": "00000000-0000-4000-8000-000000000001"
+    },
+    "context": {
+      "provider": "codex"
+    }
+  },
+  "package": {
+    "format": "seeyon.agent-package/v1",
+    "agent": {
+      "description": "Fixture agent",
+      "instructions": "Review the selected code.",
+      "recommended_provider": "codex",
+      "conversation_starters": []
+    },
+    "requirements": {
+      "product_line": "v8",
+      "compose_version": "2026.12.04.1",
+      "node_major": 18,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "providers": [
+        "codex"
+      ]
+    },
+    "files": [
+      {
+        "path": "skills/personal-check/SKILL.md",
+        "content": "---\nname: personal-check\ndescription: Check requested changes.\n---\nReview scope and tests.\n",
+        "sha256": "6eebeca21211839b6be266e6a5c2d692fb3f8742609cb16ccf1bc0ca55087101"
+      },
+      {
+        "path": "profile/rules.md",
+        "content": "Keep changes bounded.\n",
+        "sha256": "3f7151614113d0ccb3e35a468f76f62db7df022b955852602011a4aceecc39e0"
+      }
+    ]
+  },
+  "package_sha256": "367f95d3fbc66c717c27b1e8fd2b6adc4af94abf77b52fb014907a809aad5cfa",
+  "package_base64": "eyJmb3JtYXQiOiJzZWV5b24uYWdlbnQtcGFja2FnZS92MSIsImFnZW50Ijp7ImRlc2NyaXB0aW9uIjoiRml4dHVyZSBhZ2VudCIsImluc3RydWN0aW9ucyI6IlJldmlldyB0aGUgc2VsZWN0ZWQgY29kZS4iLCJyZWNvbW1lbmRlZF9wcm92aWRlciI6ImNvZGV4IiwiY29udmVyc2F0aW9uX3N0YXJ0ZXJzIjpbXX0sInJlcXVpcmVtZW50cyI6eyJwcm9kdWN0X2xpbmUiOiJ2OCIsImNvbXBvc2VfdmVyc2lvbiI6IjIwMjYuMTIuMDQuMSIsIm5vZGVfbWFqb3IiOjE4LCJwbGF0Zm9ybXMiOlsiZGFyd2luIiwibGludXgiLCJ3aW4zMiJdLCJwcm92aWRlcnMiOlsiY29kZXgiXX0sImZpbGVzIjpbeyJwYXRoIjoic2tpbGxzL3BlcnNvbmFsLWNoZWNrL1NLSUxMLm1kIiwiY29udGVudCI6Ii0tLVxubmFtZTogcGVyc29uYWwtY2hlY2tcbmRlc2NyaXB0aW9uOiBDaGVjayByZXF1ZXN0ZWQgY2hhbmdlcy5cbi0tLVxuUmV2aWV3IHNjb3BlIGFuZCB0ZXN0cy5cbiIsInNoYTI1NiI6IjZlZWJlY2EyMTIxMTgzOWI2YmUyNjZlNmE1YzJkNjkyZmIzZjg3NDI2MDljYjE2Y2NmMWJjMGNhNTUwODcxMDEifSx7InBhdGgiOiJwcm9maWxlL3J1bGVzLm1kIiwiY29udGVudCI6IktlZXAgY2hhbmdlcyBib3VuZGVkLlxuIiwic2hhMjU2IjoiM2Y3MTUxNjE0MTEzZDBjY2IzZTM1YTQ2OGY3NmY2MmRiN2RmMDIyYjk1NTg1MjYwMjAxMWE0YWNlZWNjMzllMCJ9XX0=",
+  "receipt": {
+    "format": "seeyon.agent-installation/v2",
+    "snapshot": {
+      "schema_version": 1,
+      "captured_at": "2026-12-04T09:25:35.105Z",
+      "skills": [
+        {
+          "name": "archive",
+          "sha256": "7106766acd783c2872d0e4a26a70e27037025d5707a08ce3203fe0da835d1b22",
+          "origin": "baseline"
+        },
+        {
+          "name": "code-commit",
+          "sha256": "73a519e5fa9db1761c9c93a146ae5ec79cbfaa430989057e6f7d7cee5b758a23",
+          "origin": "baseline"
+        },
+        {
+          "name": "coding",
+          "sha256": "ca953f325942e7b81e773c416fa277dfbba05df3be4a961905e0aad291ba5a80",
+          "origin": "baseline"
+        },
+        {
+          "name": "debugging",
+          "sha256": "f32182bc3572e0823c4b491cf70a312d5213e712dccc8de4a499f5ddd5738c2a",
+          "origin": "baseline"
+        },
+        {
+          "name": "design-system-professional",
+          "sha256": "d26d40bbb2d33e29aeaf3d70f4fda7130cf7de919ac23278ef16f56684cbecc8",
+          "origin": "baseline"
+        },
+        {
+          "name": "fixture-test",
+          "sha256": "0f9a01e5338af9d39a03ec16dc8e54a27e7abdecb2de36402e4fcdbf763a64f1",
+          "origin": "baseline"
+        },
+        {
+          "name": "grill-me",
+          "sha256": "5806e4153d97e7a12770a6879c46c0a15cf48f582e4bf379acb66330910832c5",
+          "origin": "baseline"
+        },
+        {
+          "name": "personal-check",
+          "sha256": "6eebeca21211839b6be266e6a5c2d692fb3f8742609cb16ccf1bc0ca55087101",
+          "origin": "package"
+        },
+        {
+          "name": "prd-spec",
+          "sha256": "c8660ebf34858c56ddc67aaf4b5804e6bd24edd8fb9ee911a2ec2e524351d67f",
+          "origin": "baseline"
+        },
+        {
+          "name": "prd-spec-auto",
+          "sha256": "57317e0dbbb5796fe1342ecfaf2e7715dc22d3485df1cc49a7639cf48ea71b7b",
+          "origin": "baseline"
+        },
+        {
+          "name": "prd-spec-to-html",
+          "sha256": "8cdce2fd38980070a45374d2681a2b76573f5355578478cdbe0a70277458db9f",
+          "origin": "baseline"
+        },
+        {
+          "name": "review",
+          "sha256": "b95c9bcd23a40fdc5be70e3a6d5e4ce87b31c6b14049444e592b08bfa324076c",
+          "origin": "baseline"
+        },
+        {
+          "name": "software-docs",
+          "sha256": "cf0fc683e4376573182776ad38b79305b84dd6411003d00ae34f3b007499db44",
+          "origin": "baseline"
+        },
+        {
+          "name": "spec",
+          "sha256": "b21be9bd7d20234ba1bf89c4832ecfe4b246dfceefda8e132068e30416d52888",
+          "origin": "baseline"
+        },
+        {
+          "name": "workspace-compose",
+          "sha256": "3c161bb62c2ccb65d07b950902bd1395c23d2f356805f38bb93e1531a3ad333b",
+          "origin": "baseline"
+        }
+      ],
+      "repositories": [
+        {
+          "path": "platform-meta",
+          "role": "meta",
+          "status": "existing",
+          "branch": "master",
+          "commit": "",
+          "source_available": true,
+          "index": "not-applicable"
+        },
+        {
+          "path": "specs",
+          "role": "specs",
+          "status": "existing",
+          "branch": "master",
+          "commit": "",
+          "source_available": true,
+          "index": "not-applicable"
+        },
+        {
+          "path": ".workspace-sources/ai-toolkit-core",
+          "role": "toolkit",
+          "status": "existing",
+          "branch": "master",
+          "commit": "",
+          "source_available": true,
+          "index": "not-applicable"
+        },
+        {
+          "path": "testcases",
+          "role": "testcase",
+          "status": "existing",
+          "branch": "master",
+          "commit": "",
+          "source_available": true,
+          "index": "not-applicable"
+        },
+        {
+          "path": ".workspace-sources/design-system",
+          "role": "design-system",
+          "status": "existing",
+          "branch": "v8",
+          "commit": "",
+          "source_available": true,
+          "index": "not-applicable"
+        }
+      ],
+      "clients": [
+        "codex",
+        "claude"
+      ],
+      "checks": [
+        {
+          "name": "configuration",
+          "status": "pass"
+        },
+        {
+          "name": "binding-snapshot-origin",
+          "status": "pass"
+        },
+        {
+          "name": "installed-payload-and-adapter-integrity",
+          "status": "pass"
+        },
+        {
+          "name": "personal-identity-fields",
+          "status": "pass"
+        },
+        {
+          "name": "node",
+          "status": "pass"
+        },
+        {
+          "name": "git",
+          "status": "pass"
+        },
+        {
+          "name": "toolchain-java",
+          "status": "pass"
+        },
+        {
+          "name": "toolchain-maven",
+          "status": "pass"
+        },
+        {
+          "name": "testcase-repository-configured",
+          "status": "pass"
+        },
+        {
+          "name": "toolkit-product-skill-catalog",
+          "status": "pass"
+        },
+        {
+          "name": "design-system-documents",
+          "status": "pass"
+        },
+        {
+          "name": "AGENTS.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/WORKFLOW.md",
+          "status": "pass"
+        },
+        {
+          "name": ".seeyon-ai/config.template.json",
+          "status": "pass"
+        },
+        {
+          "name": ".memory/entries",
+          "status": "pass"
+        },
+        {
+          "name": ".workspace-compose/bin/workspace-session.mjs",
+          "status": "pass"
+        },
+        {
+          "name": ".workspace-compose/bin/task-summary.mjs",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/spec/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/coding/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/review/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/debugging/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/code-commit/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/archive/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/software-docs/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/grill-me/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/prd-spec/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/prd-spec-auto/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/design-system-professional/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/prd-spec-to-html/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": ".agents/skills/fixture-test/SKILL.md",
+          "status": "pass"
+        },
+        {
+          "name": "platform-meta/fabric.yaml",
+          "status": "pass"
+        },
+        {
+          "name": "platform-meta/capability-map.yaml",
+          "status": "pass"
+        },
+        {
+          "name": "platform-meta/AGENTS.md",
+          "status": "pass"
+        },
+        {
+          "name": "platform-meta/repos.yaml",
+          "status": "pass"
+        },
+        {
+          "name": ".workspace-sources/ai-toolkit-core/setup.js",
+          "status": "pass"
+        },
+        {
+          "name": "agent-memory-integrity",
+          "status": "pass"
+        },
+        {
+          "name": "memory-writable",
+          "status": "pass"
+        },
+        {
+          "name": "client-codex-discovery",
+          "status": "pass"
+        },
+        {
+          "name": "client-claude-discovery",
+          "status": "pass"
+        }
+      ]
+    },
+    "operation_id": "00000000-0000-4000-8000-000000000001",
+    "package_sha256": "367f95d3fbc66c717c27b1e8fd2b6adc4af94abf77b52fb014907a809aad5cfa",
+    "requested_root": "/tmp/plaza-worker-contract",
+    "resolved_root": "/tmp/plaza-worker-contract",
+    "platform": "darwin",
+    "product_line": "v8",
+    "compose_version": "2026.12.04.1",
+    "files": {
+      ".agents/skills/personal-check/SKILL.md": "6eebeca21211839b6be266e6a5c2d692fb3f8742609cb16ccf1bc0ca55087101",
+      ".agents/seeyon/agents/00000000-0000-4000-8000-000000000001/rules.md": "3f7151614113d0ccb3e35a468f76f62db7df022b955852602011a4aceecc39e0"
+    },
+    "materialized_files": {
+      ".agents/skills/personal-check/SKILL.md": "6eebeca21211839b6be266e6a5c2d692fb3f8742609cb16ccf1bc0ca55087101",
+      ".agents/seeyon/agents/00000000-0000-4000-8000-000000000001/rules.md": "3f7151614113d0ccb3e35a468f76f62db7df022b955852602011a4aceecc39e0",
+      ".agents/seeyon/agents/00000000-0000-4000-8000-000000000001/AGENTS.md": "059d3c995879e98e36a9d76e2c88a936948c2eb3317830d17c7f433de6ec51d6"
+    },
+    "bootstrap_sha256": "70b7a6c10b1acc37ff51ce8c8d8da23af2ca79be575bf6e5e144a3165376bf2b",
+    "bootstrap_files": {
+      ".agents/skills/workspace-compose/SKILL.md": "3c161bb62c2ccb65d07b950902bd1395c23d2f356805f38bb93e1531a3ad333b",
+      ".agents/skills/workspace-compose/assets/AGENTS.md": "afab49b1e081b10c13a71d8085256c63a98086f246a9aed701a3a4f5b12d7414",
+      ".agents/skills/workspace-compose/assets/agent-memory.md": "78128244b4938b3eeac01b8251323d5b07fdada893b7f6bd775e40858b8e8e62",
+      ".agents/skills/workspace-compose/assets/agent.md": "b5b09dcf4ed24fa87deb1d214aa71d922389611b57eab368f78c927ba6d69999",
+      ".agents/skills/workspace-compose/assets/design-system.md": "45fb5644de41c24f99805b7a9b96eb7e7ab91a3a37ab8a177c0bbdb1011c66be",
+      ".agents/skills/workspace-compose/assets/dsh.md": "2c6204d72cb99183c87b112f777b1d773e1eb02a76412a0a1149ba5059e99e67",
+      ".agents/skills/workspace-compose/assets/fabric-review.md": "22e41d4a6e13ef8a1402c51f264e1f990dc8f17c3e8c233afa5969bead389e01",
+      ".agents/skills/workspace-compose/assets/glossary.md": "908722e2f39ae0512236ad89d7c3c314258b83fd1683cbb83205889ca151687e",
+      ".agents/skills/workspace-compose/assets/knowledge-mining.md": "952911c74e1dd809270ac41880da8adcb8a1fa57b08d0e8bb0e962b4acd3d5cc",
+      ".agents/skills/workspace-compose/assets/mining-types.md": "8af1e4994864a920ecf5ebc328fef223a95e0f194da1edd616186e2438f891fb",
+      ".agents/skills/workspace-compose/assets/package-version.json": "bd7d37914270abf3e59564f11baeb33de8ba14ddce5ce1321dcb5e713816c35c",
+      ".agents/skills/workspace-compose/assets/personal-identity.md": "31f2c48f63cf14724a75ac0df83e5a44e5a58729920f5500bf5e3874911c8d91",
+      ".agents/skills/workspace-compose/assets/recovery.md": "a188cbae98a7c4f8572515e17a61707fdd0951a75240c19314603706dceda078",
+      ".agents/skills/workspace-compose/assets/released-artifacts.json": "93a9f59bb6a48aaca874b0e940bc07503b23a69fe54c308432d6b6b618c2e120",
+      ".agents/skills/workspace-compose/assets/workbuddy.md": "2b44b3b42658c80ac72030749b732846f58b59b298c28329986aaee89280e43a",
+      ".agents/skills/workspace-compose/assets/workspace-contract.md": "3d33978d4f028ff8b5234a9eb060c2fba0c2a4ff2fa2d1a2a6a33cd7b299aed4",
+      ".agents/skills/workspace-compose/assets/workspace-rules.md": "2602fa7f3751087594bd10354b4e5b94d6fd6cd0b19ea359d50024c4604bf1f1",
+      ".agents/skills/workspace-compose/assets/workspace.yaml.template": "05a6062afd46c0c51c59c1348e69421568083c8f0def39b43ae342d20e4253b6",
+      ".agents/skills/workspace-compose/references/client-sources.md": "5712d3c9443e831ad0e0e712187ee3dd34959db95d8b7cbaec94eb3e13f04d68",
+      ".agents/skills/workspace-compose/references/clients.md": "77068456fb0caf785390cd35f16b75b6b3a3c8fde0b11c38defc9661be4e2479",
+      ".agents/skills/workspace-compose/references/compose.md": "3ea203606f1e6ee07a4824c866b4ec45b237f954fb6a92eab4ede084b4a8a03f",
+      ".agents/skills/workspace-compose/references/manifest.md": "dec48f10b0168eafd9ddea1f06f9003cdbe33a504053ad874b1e1ff499aafeee",
+      ".agents/skills/workspace-compose/references/toolkit.md": "5a4aa24ef4bc45243583fed5c2cdac9375f5bf1ee54d1c4eb26f5e24495dd8a9",
+      ".agents/skills/workspace-compose/references/update.md": "a00f73bb804d14170d21647e070a4949208d79678b145edc7e0f84fc154b8e3c",
+      ".agents/skills/workspace-compose/scripts/cli-support.mjs": "3406180844a8dba064a095eaa3e1faa04ef3ea543f0ad0b24a58e57eded60dd3",
+      ".agents/skills/workspace-compose/scripts/client-adapters.mjs": "5b8d2b8edca96a166f8862f67a75cf9603f35f0f00a1c2cd574f2b44604f9516",
+      ".agents/skills/workspace-compose/scripts/design-system.mjs": "bef0d5b1a38b1d575344ec39387e6460639eb9e1356377fe83a51e79ea565c14",
+      ".agents/skills/workspace-compose/scripts/integrate-workspace.mjs": "ab66821a76864791749e44c73e32db95bec67a0bc929707ac67e305a3d5c9c22",
+      ".agents/skills/workspace-compose/scripts/retire-local-index.mjs": "85a56d7263e31f7a3c90b47cd87024dce762d8b84ee258d9784b9c3b16291d87",
+      ".agents/skills/workspace-compose/scripts/task-summary.mjs": "ce7a123b09084dd4f61308fa788420068f7b1c12af4de03a6162989e5602bfa3",
+      ".agents/skills/workspace-compose/scripts/toolkit-catalog.mjs": "b8b2986b51d827a16b00827222a37700de9dc6a44d851529c855f4142d0078d2",
+      ".agents/skills/workspace-compose/scripts/update-workspace.mjs": "84332a8ca8a9a0094bad345d866233c959aea350a17145c2256a317ca5282076",
+      ".agents/skills/workspace-compose/scripts/validate-fabric.mjs": "a432162cd1c021f133cbb08d5706d9c1ffd1e9277a0d693829ee57b4f323db0d",
+      ".agents/skills/workspace-compose/scripts/weknora-mcp.mjs": "5a3d169f48a0131d1ada1fd0afd47ee8bada5846b85c48ba4a528647a1309fcb",
+      ".agents/skills/workspace-compose/scripts/workflow-rules.mjs": "fe598858ef87118da9e04d776b4ac082c9698256dab18bbf7ad86d44afc282ae",
+      ".agents/skills/workspace-compose/scripts/workspace-actions.mjs": "ff875b3b5998e0c9c5b009a269a848d435e9ffa1af047c385e3bebec079413b2",
+      ".agents/skills/workspace-compose/scripts/workspace-binding.mjs": "5ddb6c2b3d73b75a0ef5d792662c1cb4b26e35de5a17de006d095cef5bd6092b",
+      ".agents/skills/workspace-compose/scripts/workspace-compose.mjs": "c47e629748a976abd87e3087c6b8fad1758628c9ba24d9989553529be3da4e75",
+      ".agents/skills/workspace-compose/scripts/workspace-config.mjs": "c73ef7a3504c7ab7d284696dd4b9ff4bad5a3a5243644b49503f670cb861416d",
+      ".agents/skills/workspace-compose/scripts/workspace-fetch-guard.cjs": "61b0ec07ef5bc3be0cf3ce87f9c277a909a2b51c2673c9afaee061523c15f17f",
+      ".agents/skills/workspace-compose/scripts/workspace-memory.mjs": "09466d41b92e9223550e217d7c653b4e5d97cf56d8e3de349e4f9c9cc59a19ce",
+      ".agents/skills/workspace-compose/scripts/workspace-package.mjs": "1aaadf668d11203f84f96f3cb71b9e299d1bdf9fcbc6db90c500dffd3ff2e71d",
+      ".agents/skills/workspace-compose/scripts/workspace-products.mjs": "4026bdfbfe34bf55db2481cdea2676830f92f26ea460a1322df2447655208e82",
+      ".agents/skills/workspace-compose/scripts/workspace-reader.mjs": "fc039589960f73dd36de2357afc73aa781950bb1615581c5011e00f4b21da1e3",
+      ".agents/skills/workspace-compose/scripts/workspace-session.mjs": "0bc3d71a2ea28ace581510cc0af6a5b92a03eb63dfa23a9c7ba302b4cf855ce3",
+      ".agents/skills/workspace-compose/scripts/workspace-tools.mjs": "fddeb7e43f342c391f73c3ca31ee73faa1581c38332d669d41ac2f56fb8d8ff3",
+      ".agents/skills/workspace-compose/scripts/yaml.mjs": "f42a97997b0f612748b6f05fc1c71cf1ddefe692ae700d36fd3a5def4af2695d",
+      ".agents/skills/workspace-compose/vendor/UPGRADING.md": "700adfc3f98f6f2322fb60f26afeca187a6498ae073a8ff420cbcd71bc6970ba",
+      ".agents/skills/workspace-compose/vendor/js-yaml.LICENSE": "a07bc24468b9654ce76a547d47a2db282d07733b715db4c73a98bd63961f9550",
+      ".agents/skills/workspace-compose/vendor/js-yaml.SOURCE.json": "a115da5867978e3bec530aeba97f99cc9168db46988413740955968acf38ac40",
+      ".agents/skills/workspace-compose/vendor/js-yaml.mjs": "604ff0aa2a4e079d5c2cc9228933606b3b460010901f606af2ab0ba81a245be0"
+    },
+    "workspace_status": "ready",
+    "execution_permissions": "full_access",
+    "doctor": {
+      "status": "passed",
+      "checks": 39
+    }
+  },
+  "bootstrap": {
+    "format": "seeyon.workspace-compose-bootstrap/v1",
+    "compose_version": "2026.12.04.1",
+    "sha256": "70b7a6c10b1acc37ff51ce8c8d8da23af2ca79be575bf6e5e144a3165376bf2b",
+    "url": "/api/seeyon/agents/bootstrap/workspace-compose.skill"
+  }
+}

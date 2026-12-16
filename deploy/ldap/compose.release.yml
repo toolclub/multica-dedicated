@@ -1,0 +1,19 @@
+# Apply last, after the base Compose and any host-specific override.
+# Explicit provenance prevents new code from overwriting a historical tag.
+services:
+  backend:
+    image: multica-ldap-backend:${MULTICA_RELEASE_VERSION:?Set a new LDAP release version}
+    build:
+      args:
+        VERSION: ${MULTICA_RELEASE_VERSION:?}
+        MULTICA_SOURCE_VERSION: ${MULTICA_SOURCE_VERSION:?Set the imported source package version}
+        COMMIT: ${MULTICA_SOURCE_COMMIT:?Set the full source commit}
+        DATE: ${MULTICA_BUILD_TIME:?Set the UTC build timestamp}
+  frontend:
+    image: multica-ldap-web:${MULTICA_RELEASE_VERSION:?}
+    build:
+      args:
+        NEXT_PUBLIC_APP_VERSION: ${MULTICA_RELEASE_VERSION:?}
+        MULTICA_SOURCE_VERSION: ${MULTICA_SOURCE_VERSION:?}
+        COMMIT: ${MULTICA_SOURCE_COMMIT:?}
+        DATE: ${MULTICA_BUILD_TIME:?}

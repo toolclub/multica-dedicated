@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY IF NOT EXISTS seeyon_workflow_receipt_compaction ON seeyon_workflow_operation(updated_at) WHERE state IN ('completed','superseded') AND (payload ? 'request_context' OR payload ? 'workflow_description' OR payload ? 'node');

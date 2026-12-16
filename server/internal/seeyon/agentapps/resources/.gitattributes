@@ -1,0 +1,2 @@
+# Preserve whitespace in the pinned upstream resource tree.
+figma/** whitespace=-blank-at-eol,-blank-at-eof

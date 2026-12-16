@@ -1,0 +1,8 @@
+{
+  "kpi": {
+    "cost_hint": "このワークスペースのランタイム分のみ",
+    "shared_hint": "他のワークスペースでの実行 約 {{runs}} 件を含む（{{tokens}} トークン）",
+    "estimated_hint": "コストには推定額が含まれます",
+    "unattributed_hint": "{{count}} 件の実行は帰属不明で、コストに含まれていません"
+  }
+}

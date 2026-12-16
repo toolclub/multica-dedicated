@@ -1,0 +1,65 @@
+# Local fixtures only. Use with the root docker-compose.ldap.yml and a private env file.
+services:
+  ldap:
+    image: osixia/openldap:1.5.0
+    platform: linux/amd64
+    environment:
+      LDAP_ORGANISATION: Multica Local Test
+      LDAP_DOMAIN: workflow.test
+      LDAP_ADMIN_PASSWORD: admin
+      LDAP_TLS: "false"
+    volumes:
+      - ldapdata:/var/lib/ldap
+      - ldapconfig:/etc/ldap/slapd.d
+  backend:
+    image: ${LOCAL_TEST_IMAGE_PREFIX:?Set local image prefix}-backend:local
+    build:
+      args:
+        VERSION: ${LOCAL_TEST_VERSION:?Set local version}
+        COMMIT: ${LOCAL_TEST_COMMIT:?Set source commit}
+        DATE: ${LOCAL_TEST_BUILD_TIME:?Set build time}
+        MULTICA_SOURCE_VERSION: ${LOCAL_TEST_SOURCE_VERSION:?Set source version}
+    depends_on:
+      ldap:
+        condition: service_started
+  frontend:
+    image: ${LOCAL_TEST_IMAGE_PREFIX:?Set local image prefix}-web:local
+    build:
+      args:
+        NEXT_PUBLIC_APP_VERSION: ${LOCAL_TEST_VERSION}
+        COMMIT: ${LOCAL_TEST_COMMIT}
+        DATE: ${LOCAL_TEST_BUILD_TIME}
+        MULTICA_SOURCE_VERSION: ${LOCAL_TEST_SOURCE_VERSION}
+  runtime:
+    profiles: [runtime]
+    image: ${LOCAL_TEST_IMAGE_PREFIX:?Set local image prefix}-backend:local
+    entrypoint: [/app/multica]
+    command:
+      - daemon
+      - start
+      - --foreground
+      - --server-url
+      - http://frontend:3000
+      - --workspaces-root
+      - /fixture/workspaces
+      - --poll-interval
+      - 1s
+      - --heartbeat-interval
+      - 5s
+      - --max-concurrent-tasks
+      - "1"
+      - --no-auto-update
+      - --no-auto-reload
+    environment:
+      HOME: /fixture/home
+      PATH: /fixture/bin:/app:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      MULTICA_DAEMON_ID: ${LOCAL_TEST_DAEMON_ID:?Set isolated daemon identity}
+      MULTICA_GC_ENABLED: "false"
+      MULTICA_AGENT_RUNTIME_NAME: local-test-fake-claude
+      IS_SANDBOX: "1"
+    volumes:
+      - ${LOCAL_TEST_RUNTIME_DIR:?Set private runtime directory}:/fixture
+    restart: "no"
+volumes:
+  ldapdata:
+  ldapconfig:

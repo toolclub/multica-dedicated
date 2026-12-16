@@ -1,0 +1,3 @@
+DROP VIEW IF EXISTS seeyon_memory_extraction_source;
+ALTER VIEW seeyon_memory_extraction_launch RENAME TO seeyon_memory_extraction_source;
+ALTER TABLE seeyon_agent_memory_extraction DROP COLUMN IF EXISTS owner_input_digest;

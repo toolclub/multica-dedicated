@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY IF NOT EXISTS seeyon_agent_conversation_session_idx ON seeyon_agent_conversation(session_id,executor_id);

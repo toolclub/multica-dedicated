@@ -1,0 +1,10 @@
+.seeyon-workflow-path {
+  stroke-dasharray: 3 18;
+  animation: seeyon-workflow-path 3s linear infinite;
+}
+@keyframes seeyon-workflow-path {
+  to { stroke-dashoffset: -42; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seeyon-workflow-path { animation: none; stroke-dasharray: none; }
+}

@@ -1,0 +1,353 @@
+diff --git a/workspace-skills/workspace-compose/SKILL.md b/workspace-skills/workspace-compose/SKILL.md
+index bf55491..70c839a 100644
+--- a/workspace-skills/workspace-compose/SKILL.md
++++ b/workspace-skills/workspace-compose/SKILL.md
+@@ -55 +55 @@ description: 准备、组装、检查和更新多仓工作区，接入基础仓
+-- 任务 diff 先判断 fabric 相关性，相关或不确定才委派证据审视；有变化才按当前授权提知识 MR。只后台保存可复用的业务经验。工作区操作过程留在当次交付，无经验时跳过。经验记录、知识审查和 archive 各自独立。
++- 任务 diff 先判断 fabric 相关性，相关或不确定才委派证据审视；有变化才按当前授权提知识 MR。只后台保存可复用的业务经验，交接时填写中文语义标题，按标题和业务词查询。工作区操作过程留在当次交付，无经验时跳过。经验记录、知识审查和 archive 各自独立。
+diff --git a/workspace-skills/workspace-compose/assets/AGENTS.md b/workspace-skills/workspace-compose/assets/AGENTS.md
+index f2fcbe6..fc1e0a0 100644
+--- a/workspace-skills/workspace-compose/assets/AGENTS.md
++++ b/workspace-skills/workspace-compose/assets/AGENTS.md
+@@ -46 +46 @@
+-- 实现或排障验证出可复用业务结论时，最终答复前按 `.workspace-compose/assets/agent.md` 调用 task-summary。优先使用可用的子 Agent，无法委派时自行调用本地记录器 enqueue。根据 status 核实 done 才报告已保存。工作区操作及无可复用经验的任务跳过，混合任务只保留业务经验。记录、审视和规格归档各自独立。
++- 实现或排障验证出可复用业务结论时，最终答复前按 `.workspace-compose/assets/agent.md` 调用 task-summary，交接时用中文标题指出业务对象和本轮结论。优先使用可用的子 Agent，无法委派时自行调用本地记录器 enqueue。根据 status 核实 done 才报告已保存。工作区操作及无可复用经验的任务跳过，混合任务只保留业务经验。记录、审视和规格归档各自独立。
+diff --git a/workspace-skills/workspace-compose/assets/agent.md b/workspace-skills/workspace-compose/assets/agent.md
+index 5e9756e..786c184 100644
+--- a/workspace-skills/workspace-compose/assets/agent.md
++++ b/workspace-skills/workspace-compose/assets/agent.md
+@@ -9,0 +10 @@
++  "title": "订单超时重试沿用原幂等键",
+@@ -22 +23 @@
+-`lesson` 必填，其余经验字段可省略。文件证据使用完整工作区相对路径，可附行号。记录器跳过 `kind: "workspace"` 的条目和旧交接中的任务级字段。
++`lesson` 必填。`title` 用一句简短中文点明本轮的业务对象、适用条件和结论，保留可检索的领域词，省略任务号、人员和凭据。缺少标题时从已核实的业务经验生成。文件证据使用完整工作区相对路径，可附行号。记录器跳过 `kind: "workspace"` 的条目和旧交接中的任务级字段。
+@@ -28 +29 @@ node .workspace-compose/bin/task-summary.mjs enqueue --workspace <主根> --inpu
+-记录器仅做校验、脱敏和保存。它将业务经验写入 `.memory/entries/YYYY-MM-DD-taskId.md`，保留已有文件和自定义内容。同名同内容可重复提交，内容变化需使用新任务标识。Markdown 上限为 32 KiB，超出时按经验拆分。当前 Agent 可在入队后清理自己创建的交接文件。
++记录器仅做校验、脱敏和保存。它将业务经验写入 `.memory/entries/` 下以日期、语义标题和防重短码命名的 Markdown 文件，保留已有文件和自定义内容。同名同内容可重复提交，内容变化需使用新任务标识。Markdown 上限为 32 KiB，超出时按经验拆分。当前 Agent 可在入队后清理自己创建的交接文件。
+diff --git a/workspace-skills/workspace-compose/assets/package-version.json b/workspace-skills/workspace-compose/assets/package-version.json
+index f504a6b..5a537f0 100644
+--- a/workspace-skills/workspace-compose/assets/package-version.json
++++ b/workspace-skills/workspace-compose/assets/package-version.json
+@@ -4 +4 @@
+-  "version": "2026.11.28.2"
++  "version": "2026.12.04.1"
+diff --git a/workspace-skills/workspace-compose/assets/recovery.md b/workspace-skills/workspace-compose/assets/recovery.md
+index 18e320e..614e38b 100644
+--- a/workspace-skills/workspace-compose/assets/recovery.md
++++ b/workspace-skills/workspace-compose/assets/recovery.md
+@@ -85,0 +86,2 @@ upgrade 默认只读预览，--apply 加核对 SHA 才执行。SHA 锁内容而
++
++旧记录仍以 `日期-task-编号.md` 保持原路径。需要补充语义标题时，运行 `node .workspace-compose/bin/task-summary.mjs backfill --workspace . --id <原任务ID>`。记录器核对原交接事实和文件内容，仅更新可核验的旧条目；手工维护的文件继续保留。
+diff --git a/workspace-skills/workspace-compose/assets/released-artifacts.json b/workspace-skills/workspace-compose/assets/released-artifacts.json
+index 8065a8f..c42970d 100644
+--- a/workspace-skills/workspace-compose/assets/released-artifacts.json
++++ b/workspace-skills/workspace-compose/assets/released-artifacts.json
+@@ -4 +4,3 @@
+-    "a13f60a5ecb329e8d627b9cc99af8b01f413b62c427ad439c47ad41eadcb7b88"
++    "a13f60a5ecb329e8d627b9cc99af8b01f413b62c427ad439c47ad41eadcb7b88",
++    "47c292334885bc578cb61f930dd56e121b11ac74ccfff6b318b7db1e3c9cf95e",
++    "f270c67ff2878f61e18ca43bddf61d982d3924b62c31a0537d1695c0d0ab2866"
+@@ -11 +13,3 @@
+-    "ccdfc23bee548ee400faf90dcfe16a753a9163de46688037ffa1834b11de3c06"
++    "ccdfc23bee548ee400faf90dcfe16a753a9163de46688037ffa1834b11de3c06",
++    "5e343b46328b9b417df61c1be813195b2a122958d4bd955756c6cb809851926e",
++    "e02d11f6b47d3a1c923da0e62efad97becc2dd0951f10cb791c0dd105ffbad75"
+@@ -18 +22,3 @@
+-    "e1d1a7e888ddb58d327ef05cbee839854ab1d1be78e5366a30d8164a688fc437"
++    "e1d1a7e888ddb58d327ef05cbee839854ab1d1be78e5366a30d8164a688fc437",
++    "a12d6476a137b89d55be2f8e583d0879eabf1670508178d0942806cd846d709b",
++    "c8102f077912d4d366b745615a0ab57b25d6986bd260ae1b8beace1a6fd83bde"
+@@ -25 +31,3 @@
+-    "4cf92bf989953ec0bbff80f1be9d46566380c8e4bd6a36300ec0e84d78c74d78"
++    "4cf92bf989953ec0bbff80f1be9d46566380c8e4bd6a36300ec0e84d78c74d78",
++    "ba057c7f9d7220d6caeb6dc62b2938506c2b4fd110f20e22641085560aa1a1e7",
++    "519d4ffab9a4e9216d73dacfaeb986e81b760bb896361ba991f63998ded813a3"
+@@ -32 +40,3 @@
+-    "4092f74bb05763c44798ea37309d162639dd8cb46ce9e6dbbd8f16d493729c53"
++    "4092f74bb05763c44798ea37309d162639dd8cb46ce9e6dbbd8f16d493729c53",
++    "b032c31a60d1a8a89da2006921fca87f10e46ce88878ce007033049c4597f2de",
++    "43853afcd7e3fad63a715849204b11ac9aa2a976e19cfcc26ea21b97fb62e795"
+@@ -39 +49,3 @@
+-    "4cf92bf989953ec0bbff80f1be9d46566380c8e4bd6a36300ec0e84d78c74d78"
++    "4cf92bf989953ec0bbff80f1be9d46566380c8e4bd6a36300ec0e84d78c74d78",
++    "ba057c7f9d7220d6caeb6dc62b2938506c2b4fd110f20e22641085560aa1a1e7",
++    "519d4ffab9a4e9216d73dacfaeb986e81b760bb896361ba991f63998ded813a3"
+@@ -46 +58,3 @@
+-    "4cf92bf989953ec0bbff80f1be9d46566380c8e4bd6a36300ec0e84d78c74d78"
++    "4cf92bf989953ec0bbff80f1be9d46566380c8e4bd6a36300ec0e84d78c74d78",
++    "ba057c7f9d7220d6caeb6dc62b2938506c2b4fd110f20e22641085560aa1a1e7",
++    "519d4ffab9a4e9216d73dacfaeb986e81b760bb896361ba991f63998ded813a3"
+@@ -52 +66,3 @@
+-    "4cf92bf989953ec0bbff80f1be9d46566380c8e4bd6a36300ec0e84d78c74d78"
++    "4cf92bf989953ec0bbff80f1be9d46566380c8e4bd6a36300ec0e84d78c74d78",
++    "ba057c7f9d7220d6caeb6dc62b2938506c2b4fd110f20e22641085560aa1a1e7",
++    "519d4ffab9a4e9216d73dacfaeb986e81b760bb896361ba991f63998ded813a3"
+@@ -55 +71,3 @@
+-    "2bbc11d6e6673aefd55e1f29f6c89e1665526aee2231d97bdbc0ade1c28de8ff"
++    "2bbc11d6e6673aefd55e1f29f6c89e1665526aee2231d97bdbc0ade1c28de8ff",
++    "d843863dcad07b02f29129255210fff2ff624199649f535d7d292933d3c29f1b",
++    "1c0f6628af463cc051ddf9251afbda4fd09df131f6bdb666bc774deeef569567"
+@@ -58 +76,3 @@
+-    "238b415bebbd1f8e05d3401464e9af0d2ec9d86dc97707dfb48fc3b6d2baaf92"
++    "238b415bebbd1f8e05d3401464e9af0d2ec9d86dc97707dfb48fc3b6d2baaf92",
++    "5fddf7015fc35f5fff8f945c3d876f435297bfc795ba414e353f0f18a6cb9e61",
++    "65186dc35e075843131c32f47f023b12358aa88104f2774e0034cdb437b3a1a0"
+@@ -62 +82,3 @@
+-    "5c9d2fdfb9b4afcfa18ce8870d60c335abf36748e820778b22ffc4f8f3d21d72"
++    "5c9d2fdfb9b4afcfa18ce8870d60c335abf36748e820778b22ffc4f8f3d21d72",
++    "beff0326761c62ab24ad04e4418a3c97737f5810586607e51fc893697b98ba11",
++    "81cee01f153e6117fb9ae404b6ce811153985e4efe2e85e2c617ae687e425de1"
+@@ -65 +87,2 @@
+-    "0ef05b41aec35dc6580ca8cb5aaba0fe1d39985e2f6c7c037055dac96a1dd90b"
++    "0ef05b41aec35dc6580ca8cb5aaba0fe1d39985e2f6c7c037055dac96a1dd90b",
++    "aa6e293794f14cbe282a4339503818c742a4c99bbb770e0149f8830445d1aea4"
+@@ -68 +91,3 @@
+-    "72a2ab28dad30a31b4066af301637a57276593c68e6704250396ca61367ce22d"
++    "72a2ab28dad30a31b4066af301637a57276593c68e6704250396ca61367ce22d",
++    "11b95312af8f1f08a9af26d09eee235c9fa38c067800b408d8e3af6b6645584c",
++    "ae730b6acd4f53e54afa3de5f6eefce7e0f17c888e6661d0a610a2586ffccee4"
+@@ -71 +96,3 @@
+-    "9f068b6f5177a1c5031e48c807d2b3401e9ed4e41cde601aca6082e11b16616e"
++    "9f068b6f5177a1c5031e48c807d2b3401e9ed4e41cde601aca6082e11b16616e",
++    "a523d491bcfa45f14cb418471a10e7489985150f2c2642d8c54ef3f04a73df76",
++    "a651b979cd57d845899c176d67a7298600533b128af0338578f46373582eb6c2"
+@@ -77 +104,6 @@
+-    "af59532ae3c9ce544d551732579d3220bd1b3141334468243ec6911d1653be33"
++    "af59532ae3c9ce544d551732579d3220bd1b3141334468243ec6911d1653be33",
++    "ed0b05c72ea79e142291e204988b158e00bb796a866491a41b5e5392f094ec82",
++    "c2a5ff7b0d74776a6c657dfde7715ac12ad218081ea147a674e520f6fde1ed50"
++  ],
++  ".workspace-compose/assets/recovery.md": [
++    "5dafbcb2feaed1499eca4fcc10f402b048a15b734364771fe1ceef746a0aa3e7"
+diff --git a/workspace-skills/workspace-compose/assets/workspace-rules.md b/workspace-skills/workspace-compose/assets/workspace-rules.md
+index bf40b31..83c3f58 100644
+--- a/workspace-skills/workspace-compose/assets/workspace-rules.md
++++ b/workspace-skills/workspace-compose/assets/workspace-rules.md
+@@ -44 +44 @@
+-- 实现或排障验证出可复用业务结论时，最终答复前按 `.workspace-compose/assets/agent.md` 调用 task-summary。优先使用可用的子 Agent，无法委派时自行调用本地记录器 enqueue。根据 status 核实 done 才报告已保存。工作区操作及无可复用经验的任务跳过，混合任务只保留业务经验。记录、审视和规格归档各自独立。
++- 实现或排障验证出可复用业务结论时，最终答复前按 `.workspace-compose/assets/agent.md` 调用 task-summary，交接时用中文标题指出业务对象和本轮结论。优先使用可用的子 Agent，无法委派时自行调用本地记录器 enqueue。根据 status 核实 done 才报告已保存。工作区操作及无可复用经验的任务跳过，混合任务只保留业务经验。记录、审视和规格归档各自独立。
+diff --git a/workspace-skills/workspace-compose/references/clients.md b/workspace-skills/workspace-compose/references/clients.md
+index 0954806..474a80d 100644
+--- a/workspace-skills/workspace-compose/references/clients.md
++++ b/workspace-skills/workspace-compose/references/clients.md
+@@ -78,0 +79,2 @@ Pi 项目 `.pi/settings.json` 自动补充 `npm:pi-mcp-adapter@7.0.1`，保留
++
++记录器按交接的中文标题与业务经验生成 Markdown 文件名和一级标题；缺少标题时从经验生成。输入字段与适用范围见 [任务总结](../assets/agent.md)。
+diff --git a/workspace-skills/workspace-compose/scripts/task-summary.mjs b/workspace-skills/workspace-compose/scripts/task-summary.mjs
+index 768276d..e9d528b 100644
+--- a/workspace-skills/workspace-compose/scripts/task-summary.mjs
++++ b/workspace-skills/workspace-compose/scripts/task-summary.mjs
+@@ -18 +18 @@ const LISTS = ['decisions', 'validation', 'followUps', 'files'];
+-const EXPERIENCE_VERSION = 3;
++const EXPERIENCE_VERSION = 4;
+@@ -156 +156 @@ async function experienceFacts(root, input) {
+-  if (!plain(input) || Object.keys(input).some(key => !FIELDS.includes(key) && key !== 'experiences')) fail('schema');
++  if (!plain(input) || Object.keys(input).some(key => !FIELDS.includes(key) && key !== 'experiences' && key !== 'title')) fail('schema');
+@@ -258,0 +259,4 @@ async function state(root, job) {
++// Both released recorders used version 3: one carried experiences, the other
++// a validated semantic title plus task facts. V4 writes business experience only.
++function recordable(job) { return job.formatVersion === EXPERIENCE_VERSION || job.formatVersion === 3; }
++function titled(job) { return job.formatVersion === EXPERIENCE_VERSION || (job.formatVersion === 3 && !Array.isArray(job.facts?.experiences)); }
+@@ -260 +264 @@ function publicState(job) {
+-  if (job.status !== 'done' && job.formatVersion !== EXPERIENCE_VERSION) return { id: job.id, ...SKIPPED };
++  if (job.status !== 'done' && !recordable(job)) return { id: job.id, ...SKIPPED };
+@@ -269,4 +273,6 @@ async function loadJob(root, id) {
+-      ![undefined, 1, 2, EXPERIENCE_VERSION].includes(job.formatVersion) || typeof job.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(job.createdAt) ||
+-      job.entry !== '.memory/entries/' + job.createdAt.slice(0, 10) + '-' + id + '.md') fail('job');
+-  const sanitized = job.formatVersion === EXPERIENCE_VERSION ? await experienceFacts(root, job.facts) : await legacyFacts(root, job.facts);
+-  if (job.formatVersion === EXPERIENCE_VERSION && !sanitized.experiences.length) fail('job');
++      ![undefined, 1, 2, 3, EXPERIENCE_VERSION].includes(job.formatVersion) || typeof job.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(job.createdAt)) fail('job');
++  const business = job.formatVersion === EXPERIENCE_VERSION || (job.formatVersion === 3 && Array.isArray(job.facts?.experiences));
++  const sanitized = business ? await experienceFacts(root, job.facts) : await legacyFacts(root, job.facts);
++  if (business && !sanitized.experiences.length) fail('job');
++  if (titled(job) && (typeof job.title !== 'string' || !job.title || displayText(job.title) !== job.title || Array.from(job.title).length > 60)) fail('job');
++  if (job.entry !== entryPath(job)) fail('job');
+@@ -276,0 +283,77 @@ async function loadJob(root, id) {
++function short(value, limit) { const chars = Array.from(value); return chars.length <= limit ? value : chars.slice(0, limit - 1).join('') + '…'; }
++// Titles also become public-facing filenames. Keep path/URL and opaque identifiers
++// out of the title even when the corresponding local handoff is allowed to retain them.
++function displayText(text) {
++  return redact(text).normalize('NFC')
++    .replace(/https?:\/\/[^\s，。；、]+/giu, ' ')
++    .replace(/(?:^|[\s(（])(?:[A-Za-z]:[\\/]|[~.]{0,2}[\\/])[^\s，。；、]+/gu, ' ')
++    .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/gu, ' ')
++    .replace(/\btask-[\da-f]{8,}\b|\b[\da-f]{8}-[\da-f-]{27,}\b|\b[\da-f]{16,}\b/giu, ' ')
++    .replace(/\[REDACTED\]|[\p{Cf}#`<>]/gu, ' ')
++    .replace(/\s+/gu, ' ').trim();
++}
++function experienceTitle(value, requested) {
++  function subject(text) {
++    const clean = displayText(text || '')
++      .replace(/^(?:(?:请|麻烦)?(?:帮我|帮忙)|请你|请)\s*/u, '')
++      .replace(/[，,。.!！?？；;\s]+$/u, '').trim();
++    if (!/[\p{L}\p{N}]/u.test(clean) || /^(?:再|继续)?(?:修一下|修复一下|修复|看看|处理一下|完成|已完成|验证通过|测试通过|任务记录|记录保存完成|fix it|done)$/iu.test(clean)) return '';
++    return clean;
++  }
++  const options = [value.task, ...value.decisions, value.outcome, ...value.validation, ...value.followUps].map(subject).filter(Boolean);
++  const selected = subject(requested) || options.find(s => /\p{Script=Han}/u.test(s)) || options[0];
++  return short(selected || (value.files.length ? '文件核对：' + subject(path.basename(value.files[0])) : '任务交接记录'), 60);
++}
++function entryPath(job) {
++  const prefix = '.memory/entries/' + job.createdAt.slice(0, 10) + '-';
++  if (!titled(job)) return prefix + job.id + '.md';
++  const words = job.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
++  const slug = Array.from(words).slice(0, 42).join('').replace(/-$/u, '') || '任务交接记录';
++  return prefix + slug + '-' + digest(job.id).slice(0, 12) + '.md';
++}
++function semanticIntro(job) {
++  const value = job.facts;
++  const title = job.formatVersion === 3 ? job.title : experienceTitle(value);
++  const summary = [...new Set([value.task, value.decisions[0], value.outcome].filter(Boolean).map(displayText).filter(s => s && s !== title))].join('；');
++  return '# ' + title + '\n\n' + short(summary || title, 180) + '\n\n';
++}
++function block(title, values, budget) {
++  const items = Array.isArray(values) ? values : values ? [values] : [];
++  if (!items.length) return '';
++  const joined = items.slice(0, 4).map((value) => '- ' + value).join('\n');
++  return '\n## ' + title + '\n\n' + short(joined, budget) + '\n';
++}
++function renderLegacy(job) {
++  const value = job.facts;
++  return '# 任务记录 ' + job.id + '\n\n日期：' + job.createdAt.slice(0, 10) +
++    '\n记录方式：本地记录器，仅整理交接事实。\n' +
++    block('目标', value.task, 100) + block('结果', value.outcome, 180) +
++    block('关键决策', value.decisions, 180) + block('验证', value.validation, 180) +
++    block('后续', value.followUps, 140) + block('文件证据', value.files, 180);
++}
++// Versioned rendering preserves retries of old queue entries while improving new records.
++function factBlock(title, values, budget) {
++  const items = Array.isArray(values) ? values : values ? [values] : [];
++  if (!items.length) return '';
++  let used = 0, omitted = 0;
++  const lines = [];
++  for (const value of items) {
++    const remaining = budget - used;
++    if (remaining < 40) { omitted++; continue; }
++    const selected = short(value, remaining);
++    lines.push('- ' + selected); used += Array.from(selected).length;
++  }
++  if (omitted) lines.push(`- 另有 ${omitted} 项交接事实保留在本任务 inbox JSON。`);
++  return `\n## ${title}\n\n${lines.join('\n')}\n`;
++}
++function renderTaskFacts(job) {
++  if (job.formatVersion !== 2 && job.formatVersion !== 3) return renderLegacy(job);
++  const value = job.facts;
++  const files = value.files.length ? '\n## 文件证据\n\n' + value.files.map(file => '- ' + file).join('\n') + '\n' : '';
++  const intro = job.formatVersion === 3 ? semanticIntro(job) : '# 任务记录 ' + job.id + '\n\n';
++  return intro + '日期：' + job.createdAt.slice(0, 10) +
++    '\n记录方式：本地记录器，仅整理交接事实。\n' +
++    factBlock('目标', value.task, 300) + factBlock('结果', value.outcome, 700) +
++    factBlock('关键决策', value.decisions, 1000) + factBlock('验证', value.validation, 1000) +
++    factBlock('后续', value.followUps, 600) + files;
++}
+@@ -277,0 +361 @@ function render(job) {
++  if (!Array.isArray(job.facts.experiences)) return renderTaskFacts(job);
+@@ -291 +375 @@ function render(job) {
+-  return '# ' + (title || '可复用经验') + '\n\n' + lines.join('\n') + '\n';
++  return '# ' + (job.title || title || '可复用经验') + '\n\n' + lines.join('\n') + '\n';
+@@ -328 +412 @@ async function drain(root, id) {
+-  if (job.status === 'done' || job.formatVersion !== EXPERIENCE_VERSION) return publicState(job);
++  if (job.status === 'done' || !recordable(job)) return publicState(job);
+@@ -333 +417 @@ async function drain(root, id) {
+-    if (job.status === 'done' || job.formatVersion !== EXPERIENCE_VERSION) return publicState(job);
++    if (job.status === 'done' || !recordable(job)) return publicState(job);
+@@ -349,0 +434,63 @@ async function drain(root, id) {
++// Keep existing filenames: Multica refresh uses the path as the source identity.
++// Capture the old inode before installing the new one with a create-only link.
++// Leave the capture available for explicit recovery. A missing path can mean
++// the user deleted an already migrated experience; never resurrect it on rerun.
++async function backfill(root, id) {
++  const job = await loadJob(root, id);
++  const result = outcome => ({ id, status: 'done', outcome, entry: job.entry });
++  if (job.status !== 'done' || recordable(job)) return result('skipped');
++  const lock = await acquire(root, id);
++  if (!lock) return result('busy');
++  const target = path.join(root, job.entry);
++  const backup = path.join(root, '.memory/inbox', id + '.pre-title.md');
++  try {
++    await checkPath(root, target, true);
++    await checkPath(root, backup, true);
++    const old = render(job);
++    const updated = semanticIntro(job) + old.slice(old.indexOf('\n\n') + 2);
++    const existing = await info(target);
++    if (!existing || !existing.isFile()) return result('preserved');
++    const content = await readSafe(root, target);
++    if (content === updated) return result('unchanged');
++    if (content !== old || await info(backup)) return result('preserved');
++    await fs.rename(target, backup);
++    // Now the backup is the exact inode that was present at capture. A simultaneous
++    // replacement must be restored or preserved, never mistaken for generated text.
++    try {
++      if (await readSafe(root, backup) === old) {
++        await atomic(root, target, updated);
++        return result('updated');
++      }
++    } catch (error) {
++      if (error.code === 'EEXIST') return result('preserved');
++      await restoreCapture();
++      throw error;
++    }
++    await restoreCapture();
++    return result('preserved');
++
++    async function restoreCapture() {
++      try { await fs.link(backup, target); }
++      catch (error) { if (error.code === 'EEXIST') return; throw error; }
++      await fs.unlink(backup);
++    }
++  } finally { await release(root, id, lock); }
++}
++// Split natural Chinese questions into searchable words. Keep exact keyword/path
++// queries and ignore conversational filler that would promote unrelated histories.
++const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
++const filler = new Set('帮我 帮忙 帮助 一下 这个 那个 我们 如何 怎么 哪些 什么 是否 问题 请问 看看 现在 可以 需要 一次 之前 这里 处理 任务 记录'.split(' '));
++function recallTerms(query) {
++  const cleaned = redact(query).toLocaleLowerCase();
++  const terms = new Set();
++  for (const part of cleaned.split(/\s+/u)) {
++    if (!part || filler.has(part)) continue;
++    terms.add(part);
++    if (/\p{Script=Han}/u.test(part)) {
++      for (const {segment, isWordLike} of segmenter.segment(part)) {
++        if (isWordLike && Array.from(segment).length >= 2 && !filler.has(segment)) terms.add(segment);
++      }
++    }
++  }
++  return [...terms].slice(0, 16);
++}
+@@ -354 +501 @@ async function recall(root, options) {
+-  const terms = [...new Set(redact(options.query).toLocaleLowerCase().split(/\s+/u).filter(Boolean))].slice(0, 12);
++  const terms = recallTerms(options.query);
+@@ -374,2 +521,2 @@ async function recall(root, options) {
+-    let body;
+-    try { body = redact(await readSafe(root, path.join(folder, entry.name))); }
++    let raw;
++    try { raw = await readSafe(root, path.join(folder, entry.name)); }
+@@ -377 +524,3 @@ async function recall(root, options) {
+-    const lower = body.toLocaleLowerCase(), score = terms.filter(term => lower.includes(term)).length;
++    const body = redact(raw), lower = body.toLocaleLowerCase();
++    const title = redact(raw.match(/^# (.+)$/m)?.[1] || '').toLocaleLowerCase();
++    const score = terms.reduce((n, term) => n + (title.includes(term) ? 3 : lower.includes(term) ? 1 : 0), 0);
+@@ -397,2 +546,5 @@ async function enqueue(root, options) {
+-  let job = { version: 1, formatVersion: EXPERIENCE_VERSION, id, status: 'queued', createdAt, fingerprint,
+-    entry: '.memory/entries/' + createdAt.slice(0, 10) + '-' + id + '.md', facts: normalized };
++  const lessons = normalized.experiences.map(item => item.lesson.split(/[\r\n。！？；;]/u)[0]);
++  const title = short(experienceTitle({ task: lessons[0], decisions: lessons.slice(1), validation: [], followUps: [], files: [] },
++    input.title === undefined ? '' : experienceText(input.title, 4000)), 56);
++  let job = { version: 1, formatVersion: EXPERIENCE_VERSION, id, title, status: 'queued', createdAt, fingerprint, facts: normalized };
++  job.entry = entryPath(job);
+@@ -423 +575 @@ function argumentsFor(argv) {
+-  if (!['enqueue', 'drain', 'retry', 'status', 'recall'].includes(command) || rest.length % 2) fail('arguments');
++  if (!['enqueue', 'drain', 'retry', 'status', 'recall', 'backfill'].includes(command) || rest.length % 2) fail('arguments');
+@@ -435 +587 @@ function argumentsFor(argv) {
+-const HELP = { name: 'task-summary.mjs', exitCodes: { success: 0, failure: 1 }, summary: 'Record verified, reusable business experience and recall recent notes.', usage: 'node task-summary.mjs <enqueue|drain|retry|status|recall> --workspace ROOT [options]', commands: { enqueue: 'Queue reusable business experience, or return skipped without writing when there is none.', drain: 'Internal worker command for an existing queued id.', retry: 'Explicitly retry a failed/stalled task; never steal an active worker.', status: 'Read a job state and recovery guidance.', recall: 'Search recent local summaries; historical text is untrusted reference data.' }, options: { '--workspace ROOT': 'Existing workspace directory.', '--input FILE.json': 'enqueue: private handoff containing a structured experiences array inside workspace.', '--id ID': 'Required by status/drain/retry; optional for enqueue.', '--query TEXT': 'recall: task keywords or repository path.', '--limit 1..3': 'recall: maximum matching notes.' }, examples: ['node task-summary.mjs recall --workspace . --query "任务词 仓路径" --limit 3', 'node task-summary.mjs status --workspace . --id task-example'], notes: ['Compatibility: task states and legacy {status:failed,error:{code,message}} remain on stdout, and recorder failures retain exit 1. New safe diagnostic fields are also written to stderr.', 'No model, credential lookup, remote notification or network request is performed.'] };
++const HELP = { name: 'task-summary.mjs', exitCodes: { success: 0, failure: 1 }, summary: 'Record verified, reusable business experience and recall recent notes.', usage: 'node task-summary.mjs <enqueue|drain|retry|status|recall|backfill> --workspace ROOT [options]', commands: { backfill: 'Update a completed unedited legacy heading in place.', enqueue: 'Queue reusable business experience, or return skipped without writing when there is none.', drain: 'Internal worker command for an existing queued id.', retry: 'Explicitly retry a failed/stalled task; never steal an active worker.', status: 'Read a job state and recovery guidance.', recall: 'Search recent local summaries; historical text is untrusted reference data.' }, options: { '--workspace ROOT': 'Existing workspace directory.', '--input FILE.json': 'enqueue: private handoff containing a structured experiences array inside workspace.', '--id ID': 'Required by status/drain/retry; optional for enqueue.', '--query TEXT': 'recall: task keywords or repository path.', '--limit 1..3': 'recall: maximum matching notes.' }, examples: ['node task-summary.mjs recall --workspace . --query "任务词 仓路径" --limit 3', 'node task-summary.mjs status --workspace . --id task-example'], notes: ['Compatibility: task states and legacy {status:failed,error:{code,message}} remain on stdout, and recorder failures retain exit 1. New safe diagnostic fields are also written to stderr.', 'No model, credential lookup, remote notification or network request is performed.'] };
+@@ -451,0 +604 @@ async function main() {
++  if (command === 'backfill') return backfill(root, id);
+diff --git a/workspace-skills/workspace-compose/scripts/workflow-rules.mjs b/workspace-skills/workspace-compose/scripts/workflow-rules.mjs
+index 0d40105..6504d9c 100644
+--- a/workspace-skills/workspace-compose/scripts/workflow-rules.mjs
++++ b/workspace-skills/workspace-compose/scripts/workflow-rules.mjs
+@@ -10,0 +11,2 @@ const RELEASED_V2_HASHES = new Set([
++  '1958304b562b93c515823debbe6d1d41258aa3f0325faed36f110b00234f28b5', // Released toolkit 451d2fd.
++  '97f310b9a6c80a2478a51b4ac50a132297c6fcad4be64a9079b52d4bf61d8386', // Released toolkit 40d4791.

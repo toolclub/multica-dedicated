@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY IF NOT EXISTS seeyon_memory_sync_completed_capture_idx ON seeyon_workspace_file_operation (agent_id, workspace_id, owner_id, memory_captured_at DESC, id DESC) WHERE memory_captured_at IS NOT NULL AND status = 'completed';

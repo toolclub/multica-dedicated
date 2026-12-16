@@ -1,0 +1,8 @@
+{
+  "kpi": {
+    "cost_hint": "이 워크스페이스 런타임 분만 집계",
+    "shared_hint": "다른 워크스페이스에서 실행된 약 {{runs}}회 포함({{tokens}} 토큰)",
+    "estimated_hint": "비용에 추정 금액이 포함되어 있습니다",
+    "unattributed_hint": "{{count}}회 실행은 소유를 알 수 없어 비용에 포함되지 않았습니다"
+  }
+}

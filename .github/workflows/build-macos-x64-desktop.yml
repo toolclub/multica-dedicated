@@ -1,0 +1,105 @@
+name: Build macOS x64 Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Managed LDAP release version, for example 0.6.0-ldap.20261006.1"
+        required: true
+        type: string
+      build_time:
+        description: "UTC build timestamp, for example 2026-10-06T04:00:00Z"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    env:
+      MULTICA_RELEASE_VERSION: ${{ inputs.release_version }}
+      MULTICA_BUILD_TIME: ${{ inputs.build_time }}
+      MULTICA_UPDATE_SIGNING_KEY_ID: multica-update-v1
+      MULTICA_UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.MULTICA_UPDATE_SIGNING_PRIVATE_KEY }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      COPYFILE_DISABLE: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: server/go.sum
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify Intel toolchain
+        run: |
+          test "$(uname -m)" = x86_64
+          swiftc --version
+          go version
+          node --version
+          pnpm --version
+
+      - name: Build macOS x64 Desktop
+        working-directory: apps/desktop
+        run: |
+          test -n "$MULTICA_UPDATE_SIGNING_PRIVATE_KEY"
+          pnpm package -- --mac --x64 --publish never
+
+      - name: Verify native helper architecture
+        run: |
+          file apps/desktop/resources/bin/multica-mac-update-helper
+          file apps/desktop/resources/bin/multica-mac-update-helper | grep -q 'x86_64'
+
+      - name: Assemble release directory
+        run: |
+          version="$MULTICA_RELEASE_VERSION"
+          mkdir -p release/updates
+          cp apps/desktop/dist/multica-desktop-${version}-mac-x64.dmg release/
+          cp apps/desktop/dist/multica-desktop-${version}-mac-x64.zip release/
+          cp apps/desktop/dist/multica-desktop-${version}-mac-x64.dmg.blockmap release/
+          cp apps/desktop/dist/multica-desktop-${version}-mac-x64.zip.blockmap release/
+          cp apps/desktop/dist/mac-x64.json release/updates/
+          cp apps/desktop/dist/ldap-mac.yml release/updates/ || true
+          cp apps/desktop/dist/multica-desktop-${version}-mac-x64.zip release/updates/
+          python3 - "$version" <<'PY'
+          import hashlib, json, pathlib, sys
+          version = sys.argv[1]
+          root = pathlib.Path("release")
+          metadata = json.loads((root / "updates" / "mac-x64.json").read_text())
+          assert metadata["version"] == version
+          assert metadata["signature"]["algorithm"] == "ed25519"
+          assert metadata["signature"]["keyId"] == "multica-update-v1"
+          payload = root / "updates" / metadata["payload"]["file"]
+          assert payload.stat().st_size == metadata["payload"]["size"]
+          assert hashlib.sha256(payload.read_bytes()).hexdigest() == metadata["payload"]["sha256"]
+          PY
+          find release -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 shasum -a 256 > release/SHA256SUMS
+
+      - name: Upload x64 Desktop artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: multica-desktop-${{ inputs.release_version }}-mac-x64
+          path: release/
+          if-no-files-found: error
+          retention-days: 14

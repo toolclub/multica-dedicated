@@ -1,0 +1,39 @@
+[
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "executable": "claude",
+    "managed": true,
+    "install": {
+      "unix": "curl -fsSL https://claude.ai/install.sh | bash",
+      "windows": "irm https://claude.ai/install.ps1 | iex"
+    }
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "executable": "opencode",
+    "managed": true,
+    "install": {
+      "unix": "npm install -g opencode-ai",
+      "windows": "npm install -g opencode-ai"
+    }
+  },
+  {
+    "id": "codex-managed",
+    "name": "Codex CLI",
+    "executable": "codex",
+    "managed": true,
+    "install": {
+      "unix": "npm install -g @openai/codex",
+      "windows": "npm install -g @openai/codex"
+    }
+  },
+  {
+    "id": "codex",
+    "name": "Codex CLI",
+    "executable": "codex",
+    "managed": false,
+    "install": {}
+  }
+]

@@ -1,0 +1,1 @@
+-- dedup is not reversible; archived duplicates stay archived.

@@ -1,0 +1,28 @@
+{
+  "page": {
+    "breadcrumb": "My issues",
+    "workspace_fallback": "Workspace",
+    "empty_title": "No issues yet",
+    "empty_description": "Issues assigned to you, created by you, or involving your agents and squads will appear here."
+  },
+  "header": {
+    "scope": {
+      "all_label": "All",
+      "agents_description": "Issues assigned to my agents and squads"
+    },
+    "issue_count_one": "{{count}} issue",
+    "issue_count_other": "{{count}} issues",
+    "grouping": "Grouping",
+    "group_status": "Status",
+    "group_assignee": "Assignee",
+    "ordering": "Ordering",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "view_board": "Board view",
+    "view_label": "View",
+    "sort_manual": "Manual"
+  },
+  "errors": {
+    "move_failed": "Failed to move issue"
+  }
+}

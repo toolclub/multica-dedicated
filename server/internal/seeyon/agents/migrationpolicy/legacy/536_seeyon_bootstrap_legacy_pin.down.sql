@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS seeyon_bootstrap_legacy_operation_unique;

@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY IF NOT EXISTS seeyon_memory_sync_lookup ON seeyon_workspace_file_operation (agent_id, workspace_id, owner_id, created_at DESC) WHERE data->'input'->>'action' = 'memory_sync';

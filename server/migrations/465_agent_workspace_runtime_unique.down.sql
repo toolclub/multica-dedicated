@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS agent_workspace_runtime_agent_workspace_uidx;

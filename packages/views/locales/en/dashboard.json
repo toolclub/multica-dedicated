@@ -1,0 +1,8 @@
+{
+  "kpi": {
+    "cost_hint": "Charged to this workspace's runtimes",
+    "shared_hint": "Includes about {{runs}} runs from other workspaces ({{tokens}} tokens)",
+    "estimated_hint": "Cost includes estimated amounts",
+    "unattributed_hint": "{{count}} runs have unknown attribution and are not counted in cost"
+  }
+}

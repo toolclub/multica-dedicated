@@ -1,0 +1,8 @@
+{
+  "kpi": {
+    "cost_hint": "只计本区运行时承担的部分",
+    "shared_hint": "含其它工作区的约 {{runs}} 次运行（{{tokens}} token）",
+    "estimated_hint": "成本含估算金额",
+    "unattributed_hint": "{{count}} 次运行归属未知，未计入成本"
+  }
+}

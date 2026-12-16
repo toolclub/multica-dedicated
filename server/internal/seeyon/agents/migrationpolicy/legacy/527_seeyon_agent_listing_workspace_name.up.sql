@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS seeyon_agent_listing_workspace_name_unique ON seeyon_agent_listing(source_workspace_id,name_key);

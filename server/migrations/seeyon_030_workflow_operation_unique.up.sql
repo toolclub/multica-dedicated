@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS seeyon_workflow_operation_unique ON seeyon_workflow_operation(workspace_id,document_id,operation_key);

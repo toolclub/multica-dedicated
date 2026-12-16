@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS seeyon_bootstrap_workspace_version_unique ON seeyon_agent_bootstrap_version(workspace_id,version);

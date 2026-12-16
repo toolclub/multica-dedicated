@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS seeyon_workspace_file_operation_retention;

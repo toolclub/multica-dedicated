@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS seeyon_bootstrap_legacy_operation_unique ON seeyon_agent_bootstrap_legacy_pin(operation_id);

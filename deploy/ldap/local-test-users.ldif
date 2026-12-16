@@ -1,0 +1,12 @@
+dn: ou=people,dc=workflow,dc=test
+objectClass: organizationalUnit
+ou: people
+
+dn: uid=admin,ou=people,dc=workflow,dc=test
+objectClass: inetOrgPerson
+cn: Local Test Admin
+sn: Admin
+uid: admin
+mail: admin@workflow.test
+employeeType: active
+userPassword: admin

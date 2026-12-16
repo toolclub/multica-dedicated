@@ -1,0 +1,8 @@
+{
+  "kpi": {
+    "cost_hint": "Uniquement les exécutions de cet espace de travail",
+    "shared_hint": "Inclut environ {{runs}} exécutions d'autres espaces de travail ({{tokens}} jetons)",
+    "estimated_hint": "Le coût inclut des montants estimés",
+    "unattributed_hint": "{{count}} exécutions ont une attribution inconnue et ne sont pas comptées dans le coût"
+  }
+}

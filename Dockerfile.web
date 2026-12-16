@@ -1,0 +1,120 @@
+# --- Dependencies ---
+# Node is pinned to an exact patch so a stale cached `node:22-alpine` layer can
+# never ship a runtime missing a security release. 22.23.4 fixes the
+# 2026-10-21 Node.js security release (CVE-2026-111497, CVE-2026-106069,
+# CVE-2026-105482, ...). Bump all three stages together.
+FROM node:22.23.4-alpine AS deps
+
+WORKDIR /app
+
+# Copy workspace config and all package.json files for dependency resolution
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json .npmrc ./
+COPY apps/web/package.json apps/web/
+COPY apps/docs/package.json apps/docs/
+# postinstall runs fumadocs-mdx which reads apps/web/source.config.ts
+COPY apps/web/source.config.ts apps/web/source.config.ts
+# Root pnpm patchedDependencies is read even without the mobile workspace.
+COPY apps/mobile/patches/ apps/mobile/patches/
+COPY patches/ patches/
+COPY packages/core/package.json packages/core/
+COPY packages/ui/package.json packages/ui/
+COPY packages/views/package.json packages/views/
+COPY packages/ee/package.json packages/ee/
+COPY packages/tsconfig/package.json packages/tsconfig/
+COPY packages/eslint-config/package.json packages/eslint-config/
+
+ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org
+RUN corepack enable && \
+    PNPM_VERSION="$(node -p 'require("./package.json").packageManager')" && \
+    COREPACK_NPM_REGISTRY="$NPM_CONFIG_REGISTRY" corepack prepare "$PNPM_VERSION" --activate
+# The web package's postinstall runs fumadocs-mdx, which also runs in the
+# build script below. Skip install-time lifecycle scripts so Docker installs
+# remain non-interactive and the docs generation has one authoritative step.
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+# --- Build ---
+# Reuse the pinned package manager and the store populated during install.
+FROM deps AS builder
+
+# Copy source
+COPY package.json turbo.json pnpm-workspace.yaml ./
+COPY apps/web/ apps/web/
+COPY apps/docs/ apps/docs/
+COPY packages/ packages/
+
+# Re-link after source overlay (fixes any symlinks overwritten by COPY)
+RUN pnpm install --frozen-lockfile --offline --ignore-scripts
+
+ARG NEXT_PUBLIC_APP_VERSION=dev
+ENV NEXT_PUBLIC_APP_VERSION=$NEXT_PUBLIC_APP_VERSION
+ENV STANDALONE=true
+
+# Keep static generation and Turbopack from competing with the running
+# application on a shared Docker host. Only the builder inherits these.
+ARG MULTICA_NEXT_BUILD_CPUS=2
+ENV RAYON_NUM_THREADS=${MULTICA_NEXT_BUILD_CPUS}
+ARG NODE_OPTIONS=--max-old-space-size=6144
+
+# Build the web app (standalone output for minimal runtime)
+RUN NODE_OPTIONS="$NODE_OPTIONS" pnpm --filter @multica/web build && \
+    test -f apps/web/.next/standalone/apps/web/server.js && \
+    test -d apps/web/.next/static
+
+# Build the docs site as a static export; the web app's /docs/[...path] route
+# serves it from ./docs-static (public/ is exact-path only, so a mount would
+# 308/404 on the export's directory indexes).
+COPY SELF_HOSTING_AI.md ./
+RUN pnpm --filter @multica/docs build
+
+# Only this public file and image labels vary for backend-only revisions.
+ARG MULTICA_SOURCE_VERSION=unknown
+ARG COMMIT=unknown
+ARG DATE=unknown
+RUN node -e 'require("fs").writeFileSync("apps/web/public/build-info.json", JSON.stringify({release_version:process.env.NEXT_PUBLIC_APP_VERSION,source_version:process.env.MULTICA_SOURCE_VERSION,source_commit:process.env.COMMIT,built_at:process.env.DATE,source_version_basis:"Community source version plus Seeyon changes; see source_commit for the exact build"},null,2))'
+
+# --- Runtime ---
+FROM node:22.23.4-alpine AS runner
+ARG NEXT_PUBLIC_APP_VERSION=dev
+ARG MULTICA_SOURCE_VERSION=unknown
+ARG COMMIT=unknown
+ARG DATE=unknown
+LABEL org.opencontainers.image.version=$NEXT_PUBLIC_APP_VERSION \
+      org.opencontainers.image.revision=$COMMIT \
+      org.opencontainers.image.created=$DATE \
+      com.seeyon.multica.source-version=$MULTICA_SOURCE_VERSION
+
+WORKDIR /app
+
+# Alpine openssl security fixes (CVE-2026-63073, CVE-2026-75803).
+# Floor pins the fix so the build fails instead of silently shipping the CVEs.
+# Remove once the pinned node image includes libssl3 >= 3.5.8-r0.
+RUN apk add --no-cache "libcrypto3>=3.5.8-r0" "libssl3>=3.5.8-r0"
+
+ENV NODE_ENV=production
+ENV REMOTE_API_URL=http://backend:8080
+
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs
+
+# Copy standalone output (includes traced node_modules)
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
+# Copy static files (not included in standalone)
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+# Copy public assets
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
+# Copy the exported docs site; served by apps/web/app/docs/[[...path]]/route.ts.
+# The handler needs an absolute path: the standalone server runs with cwd set to
+# the app directory, not the image root.
+COPY --from=builder --chown=nextjs:nodejs /app/apps/docs/out ./docs-static
+ENV DOCS_STATIC_DIR=/app/docs-static
+# Ship the license and attribution notices with the image (LICENSE condition 1b)
+COPY --chown=nextjs:nodejs LICENSE NOTICE ./
+COPY --chown=nextjs:nodejs packages/ee/LICENSE ./packages/ee/LICENSE
+
+USER nextjs
+
+EXPOSE 3000
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+
+CMD ["node", "apps/web/server.js"]
