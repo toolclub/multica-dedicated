@@ -219,7 +219,7 @@ func TestLDAPMessagesSurviveOutageAndPrecedeTerminalResult(t *testing.T) {
 		return nil
 	}
 	messages := []TaskMessageData{{Seq: 7, Type: "text", Content: "not lost", CreatedAt: time.Date(2026, 11, 7, 6, 46, 31, 0, time.UTC)}}
-	if err := d.reportTaskMessages(context.Background(), "task", messages); err == nil {
+	if _, err := d.reportTaskMessages(context.Background(), "task", messages, 0); err == nil {
 		t.Fatal("outage accepted messages")
 	}
 	if items, err := d.messageReports.list(); err != nil || len(items) != 1 {
@@ -241,7 +241,7 @@ func TestLDAPMessageOutboxCapacityIsBoundedAndReportsFailure(t *testing.T) {
 	d := recoveryTestDaemon(t, "http://test")
 	d.messageReports.maxBytes = 1
 	d.terminalReportSend = func(context.Context, terminalTaskReport, []time.Duration) error { return errors.New("offline") }
-	err := d.reportTaskMessages(context.Background(), "task", []TaskMessageData{{Seq: 1, Type: "text", Content: "message"}})
+	_, err := d.reportTaskMessages(context.Background(), "task", []TaskMessageData{{Seq: 1, Type: "text", Content: "message"}}, 0)
 	if err == nil || !strings.Contains(err.Error(), "capacity exceeded") {
 		t.Fatalf("capacity not visible: %v", err)
 	}
@@ -441,7 +441,7 @@ func TestLDAPMessageReplayCarriesStableDispatchIdempotencyKey(t *testing.T) {
 		keys = append(keys, ms[0].IdempotencyKey)
 		return errors.New("response lost after commit")
 	}
-	if err := d.reportTaskMessages(ctx, "task", messages); err == nil {
+	if _, err := d.reportTaskMessages(ctx, "task", messages, 0); err == nil {
 		t.Fatal("expected response loss")
 	}
 	if err := d.flushMessageReportsForTask(ctx, "task"); err == nil {
@@ -631,5 +631,77 @@ func TestLDAPDuplicateDeliveryCannotReplaceActiveControl(t *testing.T) {
 	prompt := BuildPrompt(task, "codex")
 	if !strings.Contains(prompt, "originator’s authorization") || strings.Contains(prompt, "remain scoped to the runtime owner") || strings.Contains(prompt, task.ExecutionControlToken) {
 		t.Fatal("task identity guidance does not match the LDAP authorization boundary")
+	}
+}
+
+// The live ticker and the durable replayer must never both own a failed flush.
+func TestLDAPAdaptiveFlushPersistsOnceAndReplaysAfterRestart(t *testing.T) {
+	var online atomic.Bool
+	stub, server := newBatchServer(t, func(n int, w http.ResponseWriter) {
+		if n == 0 {
+			answerInterval(1700)(n, w)
+			return
+		}
+		if !online.Load() {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		answerInterval(5000)(n, w)
+	})
+	d := recoveryTestDaemon(t, stub.client.baseURL)
+	id := "task-" + t.Name()
+	receipt := executionReceipt{TaskID: id, RuntimeID: "runtime", Dispatch: "2026-11-07T06:46:25Z", Epoch: "epoch"}
+	d.client.taskReceipts.Store(id, receipt)
+
+	// Wait for the first response before generating the second batch. The
+	// drain reports a large frame immediately even with the longer interval.
+	release := make(chan struct{})
+	close(release)
+	runDrain(t, d, largeFrameBackend{reported: server.arrived, sent: make(chan struct{}), release: release})
+	live := server.snapshot()
+	if len(live) < 2 || live[0].FlushIntervalMs != taskMessageFlushInterval.Milliseconds() {
+		t.Fatalf("live batches: %d", len(live))
+	}
+	keys := map[string]bool{}
+	for _, batch := range live[1:] {
+		if batch.FlushIntervalMs != 1700 {
+			t.Fatalf("lost server interval: %d", batch.FlushIntervalMs)
+		}
+		for _, m := range batch.Messages {
+			if keys[m.IdempotencyKey] || !strings.Contains(m.IdempotencyKey, receipt.Dispatch) {
+				t.Fatalf("duplicate or unfenced message: %q", m.IdempotencyKey)
+			}
+			keys[m.IdempotencyKey] = true
+		}
+	}
+	if len(keys) == 0 || len(deliveredText(live[1:])) != 40*1024 {
+		t.Fatal("incomplete or repeated live transcript")
+	}
+	restarted := New(d.cfg, d.logger)
+	listed, err := restarted.messageReports.list()
+	if err != nil || len(listed) != len(live)-1 {
+		t.Fatalf("durable batches=%d err=%v", len(listed), err)
+	}
+	online.Store(true)
+	if err := restarted.flushMessageReportsForTask(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	// A second pass already holding the same list must not resend an ACKed batch.
+	if _, err := restarted.deliverMessageReport(t.Context(), listed[0], 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, batch := range server.snapshot()[len(live):] {
+		if batch.FlushIntervalMs != 0 {
+			t.Fatalf("replay reported stale flush timing: %d", batch.FlushIntervalMs)
+		}
+		for _, m := range batch.Messages {
+			if !keys[m.IdempotencyKey] {
+				t.Fatalf("unexpected replay key: %q", m.IdempotencyKey)
+			}
+			delete(keys, m.IdempotencyKey)
+		}
+	}
+	if len(keys) != 0 {
+		t.Fatal("not all queued frames replayed")
 	}
 }

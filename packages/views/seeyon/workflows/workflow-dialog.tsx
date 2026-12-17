@@ -10,7 +10,9 @@ import {
   AlertCircle,
 } from "@multica/ui/icons";
 import { ApiError } from "@multica/core/api";
+import { createSafeId } from "@multica/core/utils";
 import { useAuthStore } from "@multica/core/auth";
+import { getCurrentWsId } from "@multica/core/platform";
 import {
   workflowFailure,
   type WorkflowProblem,
@@ -76,6 +78,7 @@ type Props = {
   composeProjectId?: string;
   onClose: () => void;
   onSaved: (d: WorkflowDocument) => void;
+  onTemplateCreated?: (d: WorkflowDocument) => void;
 };
 export function WorkflowDialog({
   wsId,
@@ -96,6 +99,7 @@ export function WorkflowDialog({
   composeProjectId,
   onClose,
   onSaved,
+  onTemplateCreated,
 }: Props) {
   const c = useWorkflowCopy();
   const { t: workflowT } = useT("workflowOrchestration");
@@ -105,15 +109,19 @@ export function WorkflowDialog({
   const scope = userId
     ? draftScope ?? workflowDraftScope(wsId, userId, `${template ? "template" : "reference"}:${initial?.id ?? owner.chatSessionId ?? owner.issueId ?? "new"}`)
     : undefined;
-  const [editorSession] = useState(() => scope ? useWorkflowDraftStore.getState().beginEditorSession(scope) : undefined);
-  const editorMount = useRef({ generation: 0 });
+  // A first Mika send promotes the local template to an addressable draft
+  // without remounting the editor. Subsequent edits belong to that draft.
+  const lifetime = useMemo(() => ({
+    session: scope ? useWorkflowDraftStore.getState().beginEditorSession(scope) : undefined,
+    generation: 0,
+  }), [scope]);
+  const editorSession = lifetime.session;
   useEffect(() => {
-    const lifetime = editorMount.current;
     const generation = ++lifetime.generation;
     return () => queueMicrotask(() => {
       if (editorSession && lifetime.generation === generation) useWorkflowDraftStore.getState().endEditorSession(editorSession);
     });
-  }, [editorSession]);
+  }, [editorSession, lifetime]);
   const storageFailed = useWorkflowDraftStore((state) => state.storageFailed);
   const [restoredDraft] = useState(() => initialDraft ?? (!readOnly && !initialSnapshot && scope ? restoreWorkflowDraft(useWorkflowDraftStore.getState().editors[scope]) : undefined));
   const [hasLocalCopy, setHasLocalCopy] = useState(!!restoredDraft?.dirty);
@@ -349,7 +357,16 @@ export function WorkflowDialog({
     onSaved(d);
     void qc.invalidateQueries({ queryKey: workflowKeys.all(wsId) });
   };
-  const save = async (apply: boolean, asCopy = false) => {
+  // A delayed first save must not navigate back to a closed editor.
+  const templateCreated = useRef(onTemplateCreated);
+  useLayoutEffect(() => {
+    templateCreated.current = onTemplateCreated;
+    return () => { templateCreated.current = undefined; };
+  }, [onTemplateCreated]);
+  const panelDraftKey = useRef<string | undefined>(undefined);
+  const save = async (mode: "apply" | "copy" | "draft" | "panel") => {
+    const apply = mode === "apply";
+    const asCopy = mode === "copy";
     if (pending) return;
     if (!name.trim()) {
       setError(c.requiredTitle);
@@ -367,11 +384,13 @@ export function WorkflowDialog({
     setError("");
     try {
       const target = doc ?? (restoredDraft?.documentId && restoredDraft.baseVersion ? { id: restoredDraft.documentId, version: restoredDraft.baseVersion, kind: template ? "template" : "reference" } : undefined);
+      // Keep the same key when a template was created but the response was lost.
+      if (mode === "panel" && !target) panelDraftKey.current ??= createSafeId();
       const d =
         target && !asCopy
           ? await workflowApi.save(target, name.trim(), graph, template ? undefined : projectId)
           : template
-            ? await workflowApi.createTemplate(name.trim(), graph)
+            ? await workflowApi.createTemplate(name.trim(), graph, asCopy ? undefined : panelDraftKey.current)
             : await workflowApi.createReference(
                 name.trim(),
                 graph,
@@ -381,6 +400,10 @@ export function WorkflowDialog({
                 templateRevision,
               );
       saved(d, apply);
+      if (mode === "panel") {
+        if (!doc && getCurrentWsId() === wsId) templateCreated.current?.(d);
+        return d;
+      }
       if (apply) {
         const applied = await workflowApi.action(
           d,
@@ -411,6 +434,13 @@ export function WorkflowDialog({
     } finally {
       setPending(false);
     }
+    return undefined;
+  };
+  const ensureTemplate = async () => {
+    if (doc && !dirty) return doc;
+    const draft = await save("panel");
+    if (!draft) throw new Error("Template draft could not be saved");
+    return draft;
   };
   const loadHistory = async () => {
     if (!doc) return;
@@ -425,6 +455,7 @@ export function WorkflowDialog({
     else close();
   };
   const currentGraph = snapshot?.graph ?? graph;
+  const templatePanel = template && !snapshot && !readOnly ? { workspaceId: wsId, ensureTemplate } : undefined;
   const panel = !snapshot && !template && !readOnly && doc?.issueId && doc.issueId === owner.issueId &&
     doc.activeRevision && execution.data && ["active", "paused"].includes(execution.data.state) ? doc : undefined;
   if (requestedRevision && !snapshot) return <Dialog open onOpenChange={open=>{if(!open)onClose();}}>
@@ -474,7 +505,7 @@ export function WorkflowDialog({
             </Button>
           </div>
           <DialogDescription className="text-caption">
-            {!readOnly && doc?.issueId ? c.editPlanHint : c.plan}
+            {template ? c.templateHint : !readOnly && doc?.issueId ? c.editPlanHint : c.plan}
           </DialogDescription>
         </DialogHeader>
         {contextAddon}
@@ -543,7 +574,7 @@ export function WorkflowDialog({
                     size="sm"
                     variant="outline"
                     disabled={pending}
-                    onClick={() => void save(false, true)}
+                    onClick={() => void save("copy")}
                   >
                     {c.saveCopy}
                   </Button>
@@ -664,7 +695,7 @@ export function WorkflowDialog({
               role="status"
               className="border-t bg-warning/10 px-4 py-2 text-caption"
             >
-              {c.changed}
+              {template ? workflowT($ => $.library.draftChanged) : c.changed}
             </p>
           )}
         {template && snapshot && <WorkflowVersionDiff old={snapshot.graph} oldName={snapshot.name} current={graph} name={name} />}
@@ -785,12 +816,13 @@ export function WorkflowDialog({
           </pre>
         ) : (
           <WorkflowCanvas
-            key={snapshot ? `revision:${snapshot.revision}` : panel ? panel.id : readOnly ? doc?.id ?? "read-only" : `${doc?.id ?? "new"}:${doc?.version ?? 0}`}
+            key={snapshot ? `revision:${snapshot.revision}` : templatePanel ? "template" : panel ? panel.id : readOnly ? doc?.id ?? "read-only" : `${doc?.id ?? "new"}:${doc?.version ?? 0}`}
             wsId={wsId}
             graph={currentGraph}
-            panel={panel}
+            panel={templatePanel ? doc : panel}
+            templatePanel={templatePanel}
             initialFocus={initialFocus}
-            localEdits={dirty || unappliedPlan}
+            localEdits={dirty || (!template && unappliedPlan)}
             highlightIssueId={highlightIssueId}
             nodeActionIssueId={nodeActionIssueId}
             parentIssueId={doc?.issueId ?? owner.issueId}
@@ -812,20 +844,22 @@ export function WorkflowDialog({
           <span className="mr-auto text-caption text-muted-foreground">
             {snapshot
               ? c.historicalVersion
-              : doc?.activeRevision
-                ? `${c.active} · ${c.version} ${doc.activeRevision}`
-                : c.noActive}
+              : template
+                ? doc?.published && doc.activeRevision ? `${c.published} · v${doc.activeRevision}` : c.draft
+                : doc?.activeRevision
+                  ? `${c.active} · ${c.version} ${doc.activeRevision}`
+                  : c.noActive}
           </span>
           {!readOnly && !snapshot && (
             <>
               <Button
                 variant="outline"
                 disabled={pending}
-                onClick={() => void save(false)}
+                onClick={() => void save("draft")}
               >
                 {pending ? c.pending : c.saveDraft}
               </Button>
-              <Button disabled={pending || (!template && !!(doc?.chatSessionId || doc?.issueId) && !dirty && !unappliedPlan)} onClick={() => void save(true)}>
+              <Button disabled={pending || (!template && !!(doc?.chatSessionId || doc?.issueId) && !dirty && !unappliedPlan)} onClick={() => void save("apply")}>
                 {pending ? c.pending : template ? c.publish : c.apply}
               </Button>
             </>

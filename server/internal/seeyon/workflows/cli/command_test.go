@@ -173,13 +173,14 @@ func TestCreateDraft(t *testing.T) {
 	}
 }
 
-func TestPublishAndReadTemplate(t *testing.T) {
+func TestReadEditAndPublishTemplate(t *testing.T) {
 	for _, test := range []struct {
 		args           []string
 		method, suffix string
 	}{
 		{[]string{"publish", referenceID, "--version", "2"}, "POST", "/publish"},
 		{[]string{"get", referenceID, "--template"}, "GET", ""},
+		{[]string{"update", referenceID, "--template", "--version", "2", "--file", "-"}, "PATCH", ""},
 	} {
 		t.Run(test.args[0], func(t *testing.T) {
 			_, err := run(t, func(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +188,7 @@ func TestPublishAndReadTemplate(t *testing.T) {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 				}
 				fmt.Fprint(w, `{"published":true,"active_revision":3}`)
-			}, "", test.args...)
+			}, `{"nodes":[],"edges":[]}`, test.args...)
 			if err != nil {
 				t.Fatal(err)
 			}

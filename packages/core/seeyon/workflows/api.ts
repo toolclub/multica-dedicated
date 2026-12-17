@@ -56,8 +56,8 @@ const workflowConfigSchema = z.object({
 });
 const segment = (id: string) => encodeURIComponent(id);
 export const workflowApi = {
-  async panelChat(id: string, agentId: string) {
-    const path = `/references/${segment(id)}/panel-chat?agent_id=${segment(agentId)}`;
+  async panelChat(id: string, agentId: string, kind = "reference") {
+    const path = `/${kind === "template" ? "templates" : "references"}/${segment(id)}/panel-chat?agent_id=${segment(agentId)}`;
     const parsed = parseWithFallback<{session_id: string} | null>(
       await request(path), z.object({session_id: z.union([z.literal(""), z.string().uuid()])}), null, {endpoint:base+path},
     );
@@ -123,8 +123,8 @@ export const workflowApi = {
       { endpoint: base + "/templates" },
     );
   },
-  createTemplate(name: string, graph: WorkflowGraph) {
-    return document("/templates", "POST", { name, graph: graphToWire(graph) });
+  createTemplate(name: string, graph: WorkflowGraph, panelDraftKey?: string) {
+    return document("/templates", "POST", { name, graph: graphToWire(graph), panel_draft_key: panelDraftKey });
   },
   get(id: string, kind = "reference") {
     return document(

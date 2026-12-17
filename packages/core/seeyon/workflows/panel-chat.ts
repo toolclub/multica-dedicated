@@ -5,28 +5,40 @@ import { useAuthStore } from "../../auth";
 import { chatKeys } from "../../chat/queries";
 import type { ChatSession } from "../../types";
 import { workflowApi } from "./api";
+import { workflowKeys } from "./queries";
 import type { WorkflowDocument } from "./schema";
 
 export type PanelMessage = { content: string; attachmentIds?: string[]; decisionId?: string };
 
-export function usePanelConversation(document: WorkflowDocument, agentId: string) {
+export type TemplatePanelOptions = {
+  workspaceId: string;
+  ensureTemplate: () => Promise<WorkflowDocument>;
+};
+
+export function usePanelConversation(
+  document: WorkflowDocument | undefined,
+  agentId: string,
+  template?: TemplatePanelOptions,
+) {
   const qc = useQueryClient();
   const member = useAuthStore((state) => state.user?.id);
-  const { workspaceId, id, issueId, projectId } = document;
-  const queryKey = [
-    "workspaces",
-    workspaceId,
-    "workflow-panel-chat",
-    id,
-    issueId,
-    projectId,
+  const workspaceId = template?.workspaceId ?? document?.workspaceId ?? "";
+  const panelKey = (target?: WorkflowDocument) => [
+    ...workflowKeys.panel(workspaceId, template ? "template" : "reference"),
+    target?.id,
+    target?.issueId,
+    target?.projectId,
     member,
     agentId,
   ] as const;
   const conversation = useQuery({
-    queryKey,
-    enabled: !!member && !!issueId,
-    queryFn: () => workflowApi.panelChat(id, agentId),
+    queryKey: panelKey(document),
+    enabled: !!member && !!document && (document.kind === "template" || !!document.issueId),
+    queryFn: () => document ? workflowApi.panelChat(document.id, agentId, document.kind) : "",
+    // A blank template has no server identity until the first send.
+    initialData: template && !document ? "" : undefined,
+    // Keep the first message mounted while the newly saved draft receives its ID.
+    placeholderData: (previous) => template && previous === "" ? "" : undefined,
     refetchOnMount: "always",
   });
   const send = useMutation({
@@ -34,13 +46,21 @@ export function usePanelConversation(document: WorkflowDocument, agentId: string
     mutationFn: async ({ content, attachmentIds, decisionId }: PanelMessage) => {
       let sessionId = conversation.data;
       if (sessionId == null) throw new Error("Missing workflow chat");
+      const target = template ? await template.ensureTemplate() : document;
+      if (!target || target.workspaceId !== workspaceId || (document && target.id !== document.id) ||
+          (template && target.kind !== "template")) {
+        throw new Error("Invalid workflow panel target");
+      }
+      const workspace = { workspaceId };
       if (!sessionId) {
+        const queryKey = panelKey(target);
+        const { id, projectId } = target;
         const raw = await api.createChatSession({
           agent_id: agentId,
           project_id: projectId,
           workflow_panel_reference_id: id,
-          title: document.activeName ?? document.name,
-        });
+          title: template ? target.name : target.activeName ?? target.name,
+        }, workspace);
         const session = parseWithFallback<ChatSession | null>(raw, ChatSessionSchema, null, {
           endpoint: "POST /api/chat/sessions",
         });
@@ -59,8 +79,8 @@ export function usePanelConversation(document: WorkflowDocument, agentId: string
       }
       try {
         return decisionId
-          ? await api.sendChatMessage(sessionId, content, undefined, undefined, decisionId)
-          : await api.sendChatMessage(sessionId, content, attachmentIds);
+          ? await api.sendChatMessage(sessionId, content, undefined, { workspace }, decisionId)
+          : await api.sendChatMessage(sessionId, content, attachmentIds, { workspace });
       } finally {
         for (const key of [
           chatKeys.sessions(workspaceId),
@@ -73,7 +93,7 @@ export function usePanelConversation(document: WorkflowDocument, agentId: string
       }
     },
     onError: () => {
-      void conversation.refetch();
+      if (document) void conversation.refetch();
     },
   });
   return { conversation, send };

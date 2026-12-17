@@ -12,6 +12,7 @@ import (
 )
 
 type createDocumentRequest struct {
+	PanelDraftKey    string `json:"panel_draft_key"`
 	Name             string `json:"name"`
 	Graph            *Graph `json:"graph"`
 	TemplateID       string `json:"template_id"`

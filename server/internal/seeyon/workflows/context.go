@@ -131,9 +131,6 @@ func Capture(ctx context.Context, q *db.Queries, ws, user, chat, issue, task pgt
 			return Fail(403, "workflow_originator_required")
 		}
 	}
-	if d.Kind != "reference" || d.DeletedAt.Valid {
-		return Fail(404, "workflow_not_found")
-	}
 	if err := checkMemberReference(ctx, q, d, user); err != nil {
 		return err
 	}
@@ -141,7 +138,7 @@ func Capture(ctx context.Context, q *db.Queries, ws, user, chat, issue, task pgt
 		_, err := capturePanel(ctx, q, panel, d, chat, task)
 		return err
 	}
-	if d.OwnerID != user && (chat.Valid || !d.IssueID.Valid) {
+	if d.Kind != "reference" || d.DeletedAt.Valid || (d.OwnerID != user && (chat.Valid || !d.IssueID.Valid)) {
 		return Fail(404, "workflow_not_found")
 	}
 	newBinding := (chat.Valid && d.ChatSessionID != chat) || (issue.Valid && d.IssueID != issue)
@@ -253,6 +250,10 @@ func resolveTaskSnapshot(ctx context.Context, q *db.Queries, task db.AgentTaskQu
 		// Retry tasks can be created without passing through native message send.
 		if task.ChatInputTaskID.Valid && task.ChatInputTaskID != task.ID {
 			panel, err := q.SeeyonGetWorkflowPanelChat(ctx, db.SeeyonGetWorkflowPanelChatParams{WorkspaceID: ws, ChatSessionID: c.ID})
+			if err == nil && !panel.IssueID.Valid {
+				// A template conversation has no execution revision to inherit.
+				return snap, false, nil
+			}
 			if err == nil {
 				d, err := q.SeeyonGetWorkflow(ctx, db.SeeyonGetWorkflowParams{WorkspaceID: ws, ID: panel.DocumentID})
 				if err != nil {

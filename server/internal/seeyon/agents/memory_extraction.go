@@ -51,7 +51,13 @@ func (s *Store) PinMemoryExtraction(ctx context.Context, id, runtime, daemon, or
 }
 
 func (s *Store) MemoryExtractionPending(ctx context.Context, workspace, owner, runtime, daemon string) ([]string, error) {
-	return db.New(s.Pool).SeeyonExtractionPending(ctx, db.SeeyonExtractionPendingParams{Workspace: workspace, Owner: owner, Runtime: runtime, Daemon: daemon})
+	q := db.New(s.Pool)
+	params := db.SeeyonExtractionPendingParams{Workspace: workspace, Owner: owner, Runtime: runtime, Daemon: daemon}
+	due, err := q.SeeyonExtractionDue(ctx, db.SeeyonExtractionDueParams(params))
+	if err != nil || !due {
+		return nil, err
+	}
+	return q.SeeyonExtractionPending(ctx, params)
 }
 
 type extractionSource struct {

@@ -1,4 +1,4 @@
-import type { WorkflowGraph } from "./schema";
+import type { WorkflowDocument, WorkflowGraph } from "./schema";
 export type GraphProblem = { nodeId?: string; field: string };
 export function validateGraph(
   graph: WorkflowGraph,
@@ -73,4 +73,9 @@ export function restorePlanGraph(historical: WorkflowGraph, current: WorkflowGra
     if (links.has(node.id)) node.issueId = links.get(node.id);
   }
   return graph;
+}
+
+export function matchesAppliedPlan(document: WorkflowDocument) {
+  return (document.activeName == null || document.name === document.activeName) &&
+    JSON.stringify(document.graph) === JSON.stringify(document.activeGraph ?? document.graph);
 }

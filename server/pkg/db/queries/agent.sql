@@ -150,6 +150,35 @@ SET runtime_id = @runtime_id,
 WHERE id = @id AND kind = 'system' AND system_key LIKE 'agent_builder:%'
 RETURNING *;
 
+-- name: UnbindAgentBuilderCarriersWithWorkByRuntime :execrows
+-- Retiring one custom runtime instance, and retention GC, keep every Builder
+-- conversation its creator can still return to: an active session with a
+-- message or a saved configuration. Its carrier becomes unbound (the same state
+-- a runtime access revocation leaves) instead of being deleted with the
+-- runtime's other system agents, so the session, its draft and its task history
+-- survive and the creator picks a runtime they can use before the next message.
+-- Archived and untouched sessions match nothing here and are still removed by
+-- the system-agent cleanup that follows.
+--
+-- Callers MUST lock the runtime's system-agent chat sessions first
+-- (LockChatSessionsBySystemRuntimeAgents): a Builder send or runtime switch
+-- locks the session before the carrier, and taking the carrier first could
+-- deadlock with it.
+UPDATE agent a
+SET runtime_id = NULL, updated_at = now()
+WHERE a.runtime_id = @runtime_id
+  AND a.kind = 'system'
+  AND a.system_key LIKE 'agent_builder:%'
+  AND EXISTS (
+    SELECT 1 FROM chat_session cs
+    WHERE cs.agent_id = a.id
+      AND cs.status = 'active'
+      AND (
+        EXISTS (SELECT 1 FROM chat_message m WHERE m.chat_session_id = cs.id)
+        OR EXISTS (SELECT 1 FROM agent_builder_draft d WHERE d.chat_session_id = cs.id)
+      )
+  );
+
 -- name: UpdateAgent :one
 -- composio_toolkit_allowlist is set wholesale: the API layer is responsible
 -- for normalising the request payload to either (a) the new slug list — sent
@@ -201,8 +230,9 @@ RETURNING *;
 -- name: GetAgentToolDetailsReaders :one
 -- Who may read the inputs and outputs of the agent's tool calls. Readers is
 -- only filled when the agent restricts them: the agent's owner and the
--- workspace's owners and admins. Read on every message batch a run reports,
--- so it is one indexed lookup and costs nothing more for unrestricted agents.
+-- workspace's owners and admins. One indexed lookup that costs nothing more
+-- for unrestricted agents. GetTaskMessageReportTarget builds the same list
+-- for a run's message batches; keep the two in step.
 SELECT
     a.tool_details_visibility,
     CASE WHEN a.tool_details_visibility = 'restricted' THEN
@@ -935,7 +965,7 @@ WHERE origin_type = 'quick_create'
 UPDATE agent_task_queue
 SET status = 'dispatched',
     dispatched_at = now(),
-    first_dispatched_at = now(),
+    first_dispatched_at = COALESCE(first_dispatched_at, now()),
     prepare_lease_expires_at = now() + make_interval(secs => @prepare_lease_secs::double precision)
 WHERE id = (
     SELECT atq.id FROM agent_task_queue atq
@@ -1058,7 +1088,10 @@ UPDATE agent_task_queue AS task
 SET status = 'queued',
     runtime_id = COALESCE(enqueue_agent.runtime_id, task.runtime_id),
     dispatched_at = NULL,
-    first_dispatched_at = NULL,
+    -- A failed payload build is another delivery of the same attempt.
+    -- Only an actual runtime rebind gets a new delivery window.
+    first_dispatched_at = CASE WHEN COALESCE(enqueue_agent.runtime_id, task.runtime_id) IS DISTINCT FROM task.runtime_id
+                              THEN NULL ELSE COALESCE(task.first_dispatched_at, task.dispatched_at) END,
     prepare_lease_expires_at = NULL,
     delivered_comment_ids = '{}'
 FROM enqueue_agent
@@ -1068,6 +1101,9 @@ WHERE task.id = @task_id
   AND task.status = 'dispatched'
   AND task.started_at IS NULL
   AND task.dispatched_at = @dispatched_at
+  -- Leave an expired claim dispatched for FailUndeliveredDispatchedTasks.
+  AND (COALESCE(enqueue_agent.runtime_id, task.runtime_id) IS DISTINCT FROM task.runtime_id
+       OR COALESCE(task.first_dispatched_at, task.dispatched_at) >= now() - make_interval(secs => @delivery_window_secs::double precision))
   AND lock_task_owner_rows(task.agent_id, task.issue_id, COALESCE(enqueue_agent.runtime_id, task.runtime_id))
 RETURNING task.*;
 

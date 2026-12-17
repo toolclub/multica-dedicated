@@ -8,11 +8,17 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/seeyon/agentmemory"
 	plaza "github.com/multica-ai/multica/server/internal/seeyon/agents"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
+)
+
+var (
+	errTeamMemoryTimeout      = errors.New("team memory authorization timed out")
+	errExtractionRouteTimeout = errors.New("memory extraction route timed out")
 )
 
 var legacyMemoryInstructions = regexp.MustCompile("\\n\\nFor this agent's reusable working guidance, read `[^`]+` from the bound workspace\\. Apply only relevant guidance and verify it against the current task; preserve the workspace's shared rules\\.")
@@ -29,6 +35,50 @@ func reserveSeeyonMemoryClaim(resp AgentTaskResponse, used *int) bool {
 	}
 	*used += len(raw)
 	return true
+}
+
+// Optional memory work shares the batch deadline with mandatory delivery
+// checks. Keep time for those checks even for the last task in a batch.
+func memoryBudget(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(deadline)/2)
+	}
+	return context.WithTimeout(ctx, limit)
+}
+
+// A fresh claim must not inherit an unverified native session, workdir,
+// compact prompt, or any of the hints computed against that session.
+func dropClaimMemory(resp *AgentTaskResponse) {
+	resp.SeeyonMemory, resp.SeeyonMemoryPrior = nil, nil
+	resp.privateMemoryRecipient, resp.teamMemoryOwner = false, ""
+	if resp.PriorSessionID != "" || resp.PriorWorkDir != "" {
+		resp.PriorSessionResumeUnavailable = true
+	}
+	resp.PriorSessionID, resp.PriorWorkDir = "", ""
+	resp.ChatResumeMessage = nil
+	resp.IssueStateDeltaKnown, resp.IssueChangedFields = false, nil
+	resp.NewCommentsDeltaKnown, resp.NewCommentCount, resp.NewCommentsSince = false, 0, ""
+	if resp.Agent != nil {
+		resp.Agent.Instructions = legacyMemoryInstructions.ReplaceAllString(resp.Agent.Instructions, "")
+	}
+}
+
+func (h *Handler) prepareClaimMemory(ctx context.Context, request *http.Request, task *db.AgentTaskQueue, runtime db.AgentRuntime, agent db.Agent, resp *AgentTaskResponse) error {
+	probe, cancel := memoryBudget(ctx, 1500*time.Millisecond)
+	defer cancel()
+	err := h.applySeeyonMemory(probe, request, task, runtime, agent, resp)
+	if err == nil || ctx.Err() != nil || !errors.Is(probe.Err(), context.DeadlineExceeded) {
+		return err
+	}
+	// Never turn a permanent policy rejection or an unverified legacy
+	// installation into permission to run stale managed instructions.
+	var problem *plaza.APIError
+	if errors.As(err, &problem) || !runtimeHasCapability(runtime.Metadata, "seeyon-agent-memory-v2") || !requestHasClientCapability(request, "seeyon-agent-memory-v2") {
+		return err
+	}
+	dropClaimMemory(resp)
+	slog.Warn("task claim: memory budget expired; starting fresh without memory", "task_id", uuidToString(task.ID))
+	return nil
 }
 
 func (h *Handler) applySeeyonMemory(ctx context.Context, request *http.Request, task *db.AgentTaskQueue, runtime db.AgentRuntime, agent db.Agent, resp *AgentTaskResponse) error {

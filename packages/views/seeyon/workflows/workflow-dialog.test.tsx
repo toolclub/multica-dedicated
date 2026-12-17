@@ -18,6 +18,7 @@ vi.mock("./workflow-canvas", async () => {
       onToggleExpanded,
       editHistory,
       readOnly,
+      templatePanel,
     }: {
       graph: { nodes: { title: string; issueId?: string; assignee?: { id: string } | null }[] };
       onChange: (g: unknown) => void;
@@ -25,8 +26,10 @@ vi.mock("./workflow-canvas", async () => {
       onToggleExpanded?: () => void;
       editHistory?: {canUndo:boolean;canRedo:boolean;undo:()=>void;redo:()=>void};
       readOnly?: boolean;
+      templatePanel?: TemplatePanelOptions;
     }) => (
       <div>
+        {templatePanel && <button onClick={() => void templatePanel.ensureTemplate().catch(() => {})}>Send to Mika</button>}
         {editHistory && !readOnly && <>
           <button disabled={!editHistory.canUndo} onClick={editHistory.undo}>Undo</button>
           <button disabled={!editHistory.canRedo} onClick={editHistory.redo}>Redo</button>
@@ -64,9 +67,11 @@ vi.mock("./workflow-canvas", async () => {
   };
 });
 import { ApiError } from "@multica/core/api";
+import { setCurrentWorkspace } from "@multica/core/platform";
 import {
   documentSchema,
   type WorkflowDocument,
+  type TemplatePanelOptions,
   useWorkflowDraftStore,
 } from "@multica/core/seeyon/workflows";
 import { WorkflowDialog, type WorkflowEditorDraft } from "./workflow-dialog";
@@ -172,6 +177,69 @@ it("offers manual confirmation for an existing chat plan without rewriting its g
   await waitFor(()=>expect(requests).toHaveBeenCalledWith(expect.stringContaining("/execution/confirm"),expect.objectContaining({body:JSON.stringify({plan_hash:"plan"})})));
   expect(requests.mock.calls.some(([path])=>String(path).endsWith("/apply"))).toBe(false);
   expect(screen.getByTestId("node-title")).toHaveTextContent("Published node");
+});
+
+it("creates a draft only on first send, then reuses it for retries without publishing or closing", async () => {
+  requests.mockImplementation(async (_path: string, init?: RequestInit) => ({
+    ...template, ...JSON.parse(String(init?.body)), active_revision: null, active_graph: null, published: false, version: 1,
+  }));
+  mount(undefined, true);
+  expect(screen.getByText("Draft")).toBeVisible();
+  expect(screen.queryByText(/apply a complete workflow/i)).not.toBeInTheDocument();
+  const send = screen.getByRole("button", { name: "Send to Mika" });
+  expect(requests).not.toHaveBeenCalled();
+  fireEvent.click(send);
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ kind: "template", id: "template" })));
+  expect(requests).toHaveBeenCalledWith("/api/seeyon/workflows/templates", expect.objectContaining({method:"POST"}));
+  expect(screen.getByRole("button", { name: "Send to Mika" })).toBe(send);
+  fireEvent.click(send);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(requests).toHaveBeenCalledTimes(1);
+});
+
+it.each(["current", "switched", "closed"])("only replaces the new-template URL while the source editor is current (%s)", async (mode) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const replace = vi.fn();
+  let finish!: () => void;
+  requests.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ...template, active_revision: null, active_graph: null, published: false, version: 1 });
+  }));
+  setCurrentWorkspace("source", "ws");
+  const view = render(<QueryClientProvider client={client}>
+    <WorkflowDialog wsId="ws" template onClose={onClose} onSaved={onSaved} onTemplateCreated={replace} />
+  </QueryClientProvider>);
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Send to Mika" }));
+    if (mode === "switched") setCurrentWorkspace("target", "other");
+    if (mode === "closed") view.unmount();
+    finish();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(replace).toHaveBeenCalledTimes(mode === "current" ? 1 : 0);
+  } finally {
+    view.unmount();
+    client.clear();
+    setCurrentWorkspace(null, null);
+  }
+});
+
+it("preserves the existing draft and sends manual changes to the same template before inviting Mika", async () => {
+  requests.mockImplementation(async (_path: string, init: RequestInit) =>
+    ({ ...template, ...JSON.parse(String(init.body)), version: 3 }));
+  mount(documentSchema.parse(template), true);
+  expect(screen.getByText("Published · v1")).toBeVisible();
+  expect(screen.getByText("Unpublished changes")).toBeVisible();
+  const send = screen.getByRole("button", { name: "Send to Mika" });
+  fireEvent.click(send);
+  expect(requests).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Edit node" }));
+  fireEvent.click(send);
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  expect(requests).toHaveBeenCalledWith("/api/seeyon/workflows/templates/template", expect.objectContaining({
+    method: "PATCH", body: expect.stringContaining("Locally edited"),
+  }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(requests).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Send to Mika" })).toBe(send);
 });
 
 it("publishes a role template without requiring assignee confirmation", async () => {

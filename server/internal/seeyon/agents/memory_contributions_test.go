@@ -167,3 +167,27 @@ func TestAcceptedNodeExperience(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestMemberChatPendingChecksOnlyEligibleTasks(t *testing.T) {
+	f := newExtractFixture(t)
+	viewer := f.fx.User(t, "Contributor", NewID()+"@example.test")
+	f.fx.Member(t, f.a.WorkspaceID, viewer, "member")
+	f.fx.Exec(t, "UPDATE agent SET permission_mode='public_to' WHERE id=$1", f.agent)
+	f.fx.InsertNoID(t, "agent_invocation_target", testutil.Cols{"agent_id": f.agent, "target_type": "member", "target_id": viewer}, "agent_id=$1", f.agent)
+	pending := func(want string) {
+		t.Helper()
+		ids, err := f.h.Store.MemoryExtractionPending(context.Background(), f.a.WorkspaceID, f.a.UserID, f.rt, f.daemon)
+		if err != nil || strings.Join(ids, ",") != want {
+			t.Fatalf("pending %v, want %q: %v", ids, want, err)
+		}
+	}
+	pending("")
+	first := f.memberChat(t, viewer, "Team convention: always verify return labels before accepting the parcel.")
+	pending(first)
+	f.fx.Exec(t, "UPDATE chat_message SET channel_ingested=true WHERE task_id=$1", first)
+	pending("")
+	next := f.memberChat(t, viewer, "Team convention: record the inspection date for each return.")
+	pending(next)
+	f.fx.Exec(t, "DELETE FROM agent_invocation_target WHERE agent_id=$1", f.agent)
+	pending("")
+}

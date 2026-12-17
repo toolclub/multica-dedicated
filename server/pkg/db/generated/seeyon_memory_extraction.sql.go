@@ -50,6 +50,36 @@ func (q *Queries) SeeyonConfirmExtractedExperience(ctx context.Context, arg Seey
 	return err
 }
 
+const seeyonExtractionDue = `-- name: SeeyonExtractionDue :one
+SELECT EXISTS (
+ SELECT 1 FROM seeyon_agent_memory_extraction j
+ WHERE j.workspace_id=$1::text::uuid AND j.owner_id=$2::text::uuid
+ AND j.runtime_id=$3::text::uuid AND ($4::text='' OR j.daemon_id=$4)
+ AND j.status IN ('pending','retry','leased') AND j.available_at<=now()
+)
+`
+
+type SeeyonExtractionDueParams struct {
+	Workspace string `json:"workspace"`
+	Owner     string `json:"owner"`
+	Runtime   string `json:"runtime"`
+	Daemon    string `json:"daemon"`
+}
+
+// Most heartbeats have no work. Avoid planning the full eligibility view
+// on those polls. The pending query still checks every authorization field.
+func (q *Queries) SeeyonExtractionDue(ctx context.Context, arg SeeyonExtractionDueParams) (bool, error) {
+	row := q.db.QueryRow(ctx, seeyonExtractionDue,
+		arg.Workspace,
+		arg.Owner,
+		arg.Runtime,
+		arg.Daemon,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const seeyonExtractionEvidence = `-- name: SeeyonExtractionEvidence :one
 SELECT (s.chat_session_id IS NOT NULL)::boolean AS from_chat, (s.chat_session_id IS NOT NULL AND s.author_id<>s.owner_id)::boolean AS member_chat,
  EXISTS(SELECT 1 FROM seeyon_memory_node_run r WHERE r.task_id=s.task_id AND r.accepted) AS accepted_node,
@@ -378,14 +408,14 @@ JOIN agent_runtime rt ON rt.id=t.runtime_id AND rt.id=a.runtime_id AND rt.worksp
 JOIN member m ON m.workspace_id=a.workspace_id AND m.user_id=a.owner_id
 JOIN seeyon_extraction_project scope ON scope.task_id=t.id
 WHERE t.id=$3::text::uuid AND t.status='running' AND t.dispatched_at=$4::timestamptz
- AND (EXISTS(SELECT 1 FROM seeyon_memory_extraction_task_origin o WHERE o.task_id=t.id)
-   OR (scope.project_key<>'' AND EXISTS(SELECT 1 FROM seeyon_memory_node_run r WHERE r.task_id=t.id)))
+ AND (EXISTS(SELECT 1 FROM seeyon_memory_extraction_task_origin o WHERE o.task_id=$3::text::uuid)
+   OR (scope.project_key<>'' AND EXISTS(SELECT 1 FROM seeyon_memory_node_run r WHERE r.task_id=$3::text::uuid)))
  AND t.originator_source='direct_human' AND t.delegated_from_task_id IS NULL AND t.autopilot_run_id IS NULL
  AND t.parent_task_id IS NULL AND t.squad_id IS NULL AND t.regenerate_quick_actions_for IS NULL
  AND a.kind='user' AND a.archived_at IS NULL
  AND rt.id=$5::text::uuid AND t.originator_user_id=$6::text::uuid
- AND (a.owner_id=t.originator_user_id OR EXISTS (SELECT 1 FROM seeyon_memory_team_issue team WHERE team.task_id=t.id)
-   OR EXISTS(SELECT 1 FROM seeyon_memory_member_chat c WHERE c.task_id=t.id)) AND rt.daemon_id=$7::text
+ AND (a.owner_id=t.originator_user_id OR EXISTS (SELECT 1 FROM seeyon_memory_team_issue team WHERE team.task_id=$3::text::uuid)
+   OR EXISTS(SELECT 1 FROM seeyon_memory_member_chat c WHERE c.task_id=$3::text::uuid)) AND rt.daemon_id=$7::text
  AND rt.provider=$8::text AND rt.runtime_mode='local' AND rt.profile_id IS NULL
  AND COALESCE(a.model,'')=$9::text AND rt.metadata->>'memory_extraction_route'=$10::text
  AND rt.metadata->'capabilities' ? 'seeyon-memory-extraction-v1'
@@ -558,8 +588,8 @@ SELECT EXISTS(
  AND a.owner_id=$4::uuid AND t.originator_user_id=$5::uuid
  AND a.owner_id<>m.user_id AND a.permission_mode='public_to' AND t.originator_source='direct_human'
  AND a.kind='user' AND a.archived_at IS NULL AND t.squad_id IS NULL AND t.delegated_from_task_id IS NULL
- AND (EXISTS(SELECT 1 FROM seeyon_memory_member_chat c WHERE c.task_id=t.id)
-  OR EXISTS(SELECT 1 FROM seeyon_memory_team_issue i WHERE i.task_id=t.id))
+ AND (EXISTS(SELECT 1 FROM seeyon_memory_member_chat c WHERE c.task_id=$1::uuid)
+  OR EXISTS(SELECT 1 FROM seeyon_memory_team_issue i WHERE i.task_id=$1::uuid))
 )
 `
 
@@ -571,6 +601,8 @@ type SeeyonTeamMemoryViewerParams struct {
 	Viewer    pgtype.UUID `json:"viewer"`
 }
 
+// Bind the task inside both EXISTS arms, as in SeeyonPinExtractionStart.
+// An outer reference under OR can become a hashed scan of all member chats.
 func (q *Queries) SeeyonTeamMemoryViewer(ctx context.Context, arg SeeyonTeamMemoryViewerParams) (bool, error) {
 	row := q.db.QueryRow(ctx, seeyonTeamMemoryViewer,
 		arg.Task,

@@ -9,14 +9,14 @@ JOIN agent_runtime rt ON rt.id=t.runtime_id AND rt.id=a.runtime_id AND rt.worksp
 JOIN member m ON m.workspace_id=a.workspace_id AND m.user_id=a.owner_id
 JOIN seeyon_extraction_project scope ON scope.task_id=t.id
 WHERE t.id=sqlc.arg(task)::text::uuid AND t.status='running' AND t.dispatched_at=sqlc.arg(generation)::timestamptz
- AND (EXISTS(SELECT 1 FROM seeyon_memory_extraction_task_origin o WHERE o.task_id=t.id)
-   OR (scope.project_key<>'' AND EXISTS(SELECT 1 FROM seeyon_memory_node_run r WHERE r.task_id=t.id)))
+ AND (EXISTS(SELECT 1 FROM seeyon_memory_extraction_task_origin o WHERE o.task_id=sqlc.arg(task)::text::uuid)
+   OR (scope.project_key<>'' AND EXISTS(SELECT 1 FROM seeyon_memory_node_run r WHERE r.task_id=sqlc.arg(task)::text::uuid)))
  AND t.originator_source='direct_human' AND t.delegated_from_task_id IS NULL AND t.autopilot_run_id IS NULL
  AND t.parent_task_id IS NULL AND t.squad_id IS NULL AND t.regenerate_quick_actions_for IS NULL
  AND a.kind='user' AND a.archived_at IS NULL
  AND rt.id=sqlc.arg(runtime)::text::uuid AND t.originator_user_id=sqlc.arg(originator)::text::uuid
- AND (a.owner_id=t.originator_user_id OR EXISTS (SELECT 1 FROM seeyon_memory_team_issue team WHERE team.task_id=t.id)
-   OR EXISTS(SELECT 1 FROM seeyon_memory_member_chat c WHERE c.task_id=t.id)) AND rt.daemon_id=sqlc.arg(daemon)::text
+ AND (a.owner_id=t.originator_user_id OR EXISTS (SELECT 1 FROM seeyon_memory_team_issue team WHERE team.task_id=sqlc.arg(task)::text::uuid)
+   OR EXISTS(SELECT 1 FROM seeyon_memory_member_chat c WHERE c.task_id=sqlc.arg(task)::text::uuid)) AND rt.daemon_id=sqlc.arg(daemon)::text
  AND rt.provider=sqlc.arg(provider)::text AND rt.runtime_mode='local' AND rt.profile_id IS NULL
  AND COALESCE(a.model,'')=sqlc.arg(model)::text AND rt.metadata->>'memory_extraction_route'=sqlc.arg(route)::text
  AND rt.metadata->'capabilities' ? 'seeyon-memory-extraction-v1'
@@ -28,6 +28,16 @@ ON CONFLICT(task_id) DO UPDATE SET agent_id=excluded.agent_id,workspace_id=exclu
  runtime_id=excluded.runtime_id,daemon_id=excluded.daemon_id,model=excluded.model,provider=excluded.provider,route=excluded.route,
  dispatch_generation=excluded.dispatch_generation, project_id=excluded.project_id,owner_input_digest=excluded.owner_input_digest, contributor_id=excluded.contributor_id, updated_at=clock_timestamp()
 WHERE seeyon_agent_memory_extraction.status='prepared' AND seeyon_agent_memory_extraction.dispatch_generation<excluded.dispatch_generation;
+
+-- name: SeeyonExtractionDue :one
+-- Most heartbeats have no work. Avoid planning the full eligibility view
+-- on those polls. The pending query still checks every authorization field.
+SELECT EXISTS (
+ SELECT 1 FROM seeyon_agent_memory_extraction j
+ WHERE j.workspace_id=sqlc.arg(workspace)::text::uuid AND j.owner_id=sqlc.arg(owner)::text::uuid
+ AND j.runtime_id=sqlc.arg(runtime)::text::uuid AND (sqlc.arg(daemon)::text='' OR j.daemon_id=sqlc.arg(daemon))
+ AND j.status IN ('pending','retry','leased') AND j.available_at<=now()
+);
 
 -- name: SeeyonExtractionPending :many
 SELECT j.task_id::text FROM seeyon_agent_memory_extraction j JOIN seeyon_memory_extraction_input s
@@ -164,6 +174,8 @@ SELECT EXISTS(
 );
 
 -- name: SeeyonTeamMemoryViewer :one
+-- Bind the task inside both EXISTS arms, as in SeeyonPinExtractionStart.
+-- An outer reference under OR can become a hashed scan of all member chats.
 SELECT EXISTS(
  SELECT 1 FROM agent_task_queue t
  JOIN agent a ON a.id=t.agent_id AND a.workspace_id=t.workspace_id AND a.runtime_id=t.runtime_id
@@ -173,8 +185,8 @@ SELECT EXISTS(
  AND a.owner_id=sqlc.arg(owner)::uuid AND t.originator_user_id=sqlc.arg(viewer)::uuid
  AND a.owner_id<>m.user_id AND a.permission_mode='public_to' AND t.originator_source='direct_human'
  AND a.kind='user' AND a.archived_at IS NULL AND t.squad_id IS NULL AND t.delegated_from_task_id IS NULL
- AND (EXISTS(SELECT 1 FROM seeyon_memory_member_chat c WHERE c.task_id=t.id)
-  OR EXISTS(SELECT 1 FROM seeyon_memory_team_issue i WHERE i.task_id=t.id))
+ AND (EXISTS(SELECT 1 FROM seeyon_memory_member_chat c WHERE c.task_id=sqlc.arg(task)::uuid)
+  OR EXISTS(SELECT 1 FROM seeyon_memory_team_issue i WHERE i.task_id=sqlc.arg(task)::uuid))
 );
 
 -- name: SeeyonTeamExperiences :many

@@ -2,7 +2,7 @@ import "../../test/workflow-i18n";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { ApiError } from "@multica/core/api";
 import { documentSchema, workflowReferencesOptions, useWorkflowDraftStore } from "@multica/core/seeyon/workflows";
 const state = vi.hoisted(() => ({
@@ -28,6 +28,13 @@ vi.mock("@multica/core/auth", () => ({
       selector({ user: { id: state.userId } }),
     { getState: () => ({ user: { id: state.userId } }) },
   ),
+}));
+vi.mock("@multica/core/paths", async () => ({
+  ...(await vi.importActual("@multica/core/paths")),
+  useWorkspacePaths: () => ({ settings: () => "/ws/settings" }),
+}));
+vi.mock("../../navigation", () => ({
+  AppLink: (props: ComponentProps<"a">) => <a {...props} />,
 }));
 vi.mock("./workflow-dialog", async () => {
   const { useEffect } = await import("react");
@@ -132,6 +139,18 @@ beforeEach(() => {
     );
 });
 describe("workflow composer attachment", () => {
+  it("links a reopened template conversation to its editor without asking for execution or attaching a plan", async () => {
+    state.request.mockImplementation(async (path: string) =>
+      path.endsWith("/config") ? { enabled: true } : [{ ...wire(), kind: "template", panel_chat: true }],
+    );
+    mount();
+    const link = await screen.findByRole("link", { name: /Review/ });
+    expect(link.getAttribute("href")).toContain("tab=workflow-orchestration&workflowTemplate=doc");
+    expect(screen.queryByTestId("workflow-attachment")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("none"));
+    expect(state.request.mock.calls.some(([path]) => path.includes("/execution"))).toBe(false);
+  });
   it("reserves a separate turn for applied plans and panel chats, leaving plain discussion steerable", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const owner = { chatSessionId: "chat" };

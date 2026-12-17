@@ -20,6 +20,24 @@ func (h *Handler) hydrateWorkflowReference(ctx context.Context, task db.AgentTas
 // for daemons advertising seeyon-workflow-context-v2 and preserves legacy inline
 // injection for older daemons.
 func (h *Handler) hydrateWorkflowReferenceWithRequest(ctx context.Context, r *http.Request, task db.AgentTaskQueue, response *AgentTaskResponse) error {
+	// Only a Mika chat can carry an editor session. Keep the input used by
+	// retries and memory extraction intact and avoid instance/start prompts.
+	if response.LookupWorkflowProposal && response.Agent != nil {
+		editor, err := workflows.TemplatePanelInstructions(ctx, h.Queries, task)
+		if err != nil {
+			return err
+		}
+		if editor != "" {
+			response.LookupWorkflowProposal = false
+			response.Agent.ChatWorkViaIssue = false
+			if response.Agent.SystemInstructions != "" {
+				response.Agent.SystemInstructions += "\n\n" + editor
+			} else {
+				response.Agent.Instructions += "\n\n" + editor
+			}
+			return nil
+		}
+	}
 	ctx = workflows.WithAgentSecrets(ctx, h.AgentSecrets)
 	if r != nil && requestHasClientCapability(r, protocol.SeeyonWorkflowContextV2) {
 		payload, err := workflows.TaskContextV2(ctx, h.Queries, task)

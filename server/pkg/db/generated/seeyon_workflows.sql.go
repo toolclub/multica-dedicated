@@ -1046,7 +1046,7 @@ func (q *Queries) SeeyonWorkflowIssueFacts(ctx context.Context, arg SeeyonWorkfl
 }
 
 const seeyonWorkflowMikaCreator = `-- name: SeeyonWorkflowMikaCreator :one
-SELECT t.chat_session_id, t.issue_id, m.user_id
+SELECT t.chat_session_id, t.issue_id, m.user_id, p.document_id AS panel_template_id
 FROM agent_task_queue t
 JOIN agent a ON a.id=t.agent_id AND a.system_key='mika' AND a.archived_at IS NULL
  AND (a.workspace_id=t.workspace_id OR EXISTS (
@@ -1054,7 +1054,13 @@ JOIN agent a ON a.id=t.agent_id AND a.system_key='mika' AND a.archived_at IS NUL
      AND share.status='active' AND share.created_by=COALESCE(t.originator_user_id,t.initiator_user_id)
  ))
 JOIN member m ON m.workspace_id=t.workspace_id AND m.user_id=COALESCE(t.originator_user_id,t.initiator_user_id)
+LEFT JOIN seeyon_workflow_panel_chat p ON p.workspace_id=t.workspace_id
+  AND p.chat_session_id=t.chat_session_id AND p.issue_id IS NULL
 WHERE t.id=$1 AND t.agent_id=$2 AND t.workspace_id=$3
+AND (p.document_id IS NULL OR EXISTS (
+  SELECT 1 FROM chat_session c WHERE c.workspace_id=t.workspace_id AND c.id=t.chat_session_id
+    AND c.creator_id=m.user_id AND c.agent_id=t.agent_id
+))
 AND t.status IN ('running','dispatched') AND (t.chat_session_id IS NOT NULL OR t.issue_id IS NOT NULL)
 FOR SHARE OF t
 `
@@ -1066,16 +1072,23 @@ type SeeyonWorkflowMikaCreatorParams struct {
 }
 
 type SeeyonWorkflowMikaCreatorRow struct {
-	ChatSessionID pgtype.UUID `json:"chat_session_id"`
-	IssueID       pgtype.UUID `json:"issue_id"`
-	UserID        pgtype.UUID `json:"user_id"`
+	ChatSessionID   pgtype.UUID `json:"chat_session_id"`
+	IssueID         pgtype.UUID `json:"issue_id"`
+	UserID          pgtype.UUID `json:"user_id"`
+	PanelTemplateID pgtype.UUID `json:"panel_template_id"`
 }
 
-// The delegated user owns the draft, including on a shared runtime.
+// Ordinary Mika drafts belong to the delegated user. A template panel
+// delegates the member's edit of this one document, not its ownership.
 func (q *Queries) SeeyonWorkflowMikaCreator(ctx context.Context, arg SeeyonWorkflowMikaCreatorParams) (SeeyonWorkflowMikaCreatorRow, error) {
 	row := q.db.QueryRow(ctx, seeyonWorkflowMikaCreator, arg.TaskID, arg.AgentID, arg.WorkspaceID)
 	var i SeeyonWorkflowMikaCreatorRow
-	err := row.Scan(&i.ChatSessionID, &i.IssueID, &i.UserID)
+	err := row.Scan(
+		&i.ChatSessionID,
+		&i.IssueID,
+		&i.UserID,
+		&i.PanelTemplateID,
+	)
 	return i, err
 }
 

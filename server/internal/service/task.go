@@ -5010,9 +5010,10 @@ func (s *TaskService) FinalizeTaskClaim(
 // reclaim. This is not a fresh enqueue: do not duplicate queued analytics.
 func (s *TaskService) RequeueTaskAfterClaimFailure(ctx context.Context, task db.AgentTaskQueue) (*db.AgentTaskQueue, error) {
 	requeued, err := s.Queries.RequeueAgentTaskAfterClaimFailure(ctx, db.RequeueAgentTaskAfterClaimFailureParams{
-		TaskID:       task.ID,
-		RuntimeID:    task.RuntimeID,
-		DispatchedAt: task.DispatchedAt,
+		DeliveryWindowSecs: DispatchDeliveryWindow.Seconds(),
+		TaskID:             task.ID,
+		RuntimeID:          task.RuntimeID,
+		DispatchedAt:       task.DispatchedAt,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("requeue task after claim failure: %w", err)

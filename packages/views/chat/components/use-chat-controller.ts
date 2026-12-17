@@ -3,7 +3,7 @@
 // seeyon: reference workflows remain separate from chat execution.
 import { useWorkflowAttachment } from "../../seeyon/workflows";
 import { useRequirementStart } from "../../seeyon/workflows/requirement-start";
-import { requirementDraftKey, type RequirementTemplate } from "@multica/core/seeyon/workflows";
+import { requirementDraftKey, type RequirementTemplate, type WorkflowAttachment } from "@multica/core/seeyon/workflows";
 import { findWorkflowMika } from "@multica/core/seeyon/workflows";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -67,7 +67,7 @@ const apiLogger = createLogger("chat.api");
  * from? Decides whether to scrub the composer and open the sent session, or
  * treat the send as fire-and-forget (the reply surfaces as unread instead).
  *
- * The active session answers this on its own, deliberately. The new-chat
+ * Within one workspace the session alone answers this. The new-chat
  * composer is ONE box per workspace (see DRAFT_NEW_SESSION), so moving the
  * agent picker re-points where the next send goes without moving the view or
  * the draft slot — that is not "navigating away" (MUL-4864). Counting it as
@@ -246,7 +246,10 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
       ? CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX - olderMessageCount
       : 0;
   const pendingTaskId = pendingTask?.task_id ?? null;
-  const stopRequestedBeforeTaskRef = useRef(false);
+  // A Stop pressed while a send still waits for its server task id. The intent
+  // belongs to that one send: it acts on it once accepted, and a send that
+  // fails or is replaced simply drops it, so it can never cancel a later send.
+  const sendAwaitingTaskRef = useRef<{ stopRequested: boolean } | null>(null);
   // Durable deferred-cancellation draft restores (#5219). The whole lifecycle —
   // fetch, offer, skip-and-re-offer, apply, consume, reconcile — lives in this
   // hook, shared with the floating chat window.
@@ -444,7 +447,7 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
     // eslint-disable-next-line react-hooks/exhaustive-deps -- markRead ref stable
   }, [isActive, appForeground, activeSessionId, currentHasUnread]);
 
-  const sessionPromiseRef = useRef<Promise<string | null> | null>(null);
+  const sessionPromiseRef = useRef<{ scope: string; promise: Promise<string> } | null>(null);
   const pendingRequirementSession = useRef<{ scope: string; id: string } | null>(null);
   const ensureSession = useCallback(
     async (requirementProjectId?: string): Promise<string | null> => {
@@ -462,30 +465,34 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
         return activeSessionId;
       }
       if (!activeAgent) return null;
-      const scope = requirementProjectId ? `${wsId}:${activeAgent.id}:${requirementProjectId}` : null;
-      if (scope && pendingRequirementSession.current?.scope === scope) {
+      const projectId = requirementProjectId ?? activeProjectId;
+      const scope = [wsId, activeAgent.id, projectId, requirementProjectId ? "requirement" : "chat"].join(":");
+      if (requirementProjectId && pendingRequirementSession.current?.scope === scope) {
         return pendingRequirementSession.current.id;
       }
-      if (sessionPromiseRef.current) return sessionPromiseRef.current;
+      if (sessionPromiseRef.current?.scope === scope) return sessionPromiseRef.current.promise;
 
-      const promise = (async () => {
-        try {
-          // Untitled on purpose: the server derives the title from the first
-          // message it accepts, the same rule for every client and channel.
-          const session = await createSession.mutateAsync({
-            agent_id: activeAgent.id,
-            project_id: requirementProjectId ?? activeProjectId,
-          });
-          if (scope) pendingRequirementSession.current = { scope, id: session.id };
-          return session.id;
-        } finally {
-          sessionPromiseRef.current = null;
+      // Untitled on purpose: the server derives the title from the first
+      // message it accepts, the same rule for every client and channel.
+      const promise = createSession.mutateAsync({
+        workspaceId: wsId,
+        agent_id: activeAgent.id,
+        project_id: projectId,
+      }).then((session) => session.id);
+      sessionPromiseRef.current = { scope, promise };
+      try {
+        const id = await promise;
+        if (requirementProjectId && sessionPromiseRef.current?.promise === promise) {
+          pendingRequirementSession.current = { scope, id };
         }
-      })();
-      sessionPromiseRef.current = promise;
-      return promise;
+        return id;
+      } finally {
+        // A retained controller may already be creating a different session.
+        if (sessionPromiseRef.current?.promise === promise) sessionPromiseRef.current = null;
+      }
     },
     [
+      wsId,
       activeSessionId,
       activeAgent,
       activeProjectId,
@@ -493,7 +500,6 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
       sessions,
       sessionsLoaded,
       qc,
-      wsId,
     ],
   );
 
@@ -538,6 +544,7 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
       draftAttachments: Attachment[] = [],
       options?: { queue?: boolean; workflowConfirmPlanHash?: string; decisionMessageId?: string },
     ): Promise<boolean> => {
+      if (getCurrentWsId() !== wsId) return false;
       const { workflowConfirmPlanHash, decisionMessageId } = options ?? {};
       if (!activeAgent) {
         apiLogger.warn("sendChatMessage skipped: no active agent");
@@ -583,68 +590,48 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
 
       const kickoff = requirement.active ? requirement.validate() : null;
       if (requirement.active && !kickoff) return false;
-      const prepared = await workflow.prepare(workflowConfirmPlanHash);
-      if (prepared === false) return false;
-      if (kickoff && !prepared) {
-        requirement.missingWorkflow();
-        return false;
-      }
-      const workflowAttachment = prepared && kickoff
-        ? { ...prepared, workflow_requirement_start: kickoff }
-        : prepared;
+      // Stop may arrive while the workflow attachment is still being read.
+      const sendAttempt = { stopRequested: false };
+      sendAwaitingTaskRef.current = sendAttempt;
       const finalContent = content;
       const isNewSession = !activeSessionId;
-
-      apiLogger.info("sendChatMessage.start", {
-        sessionId: activeSessionId,
-        isNewSession,
-        agentId: activeAgent.id,
-        contentLength: finalContent.length,
-        attachmentCount: attachmentIds?.length ?? 0,
-      });
-
       let sessionId: string | null = null;
-      try {
-        sessionId = await ensureSession(kickoff ? requirement.fields.projectId : undefined);
-      } catch (err) {
-        apiLogger.error("sendChatMessage.ensureSession.error", err);
-        // A revoked invoke permission blocks session create with a structured
-        // 403 (MUL-4525) — name the cause instead of a generic failure.
-        const reason = dispatchReasonCode(err);
-        toast.error(
-          reason === "invocation_not_allowed"
-            ? t(($) => $.input.send_blocked_toast)
-            : reason === "agent_runtime_required"
-              ? t(($) => $.input.runtime_required_toast)
-              : reason === "runtime_access_denied"
-                ? t(($) => $.input.runtime_access_denied_toast)
-                : t(($) => $.input.send_failed_toast),
-        );
-        return false;
-      }
-      if (!sessionId) {
-        apiLogger.warn("sendChatMessage aborted: ensureSession returned null");
-        return false;
-      }
-
-      // Await-then-render: the composer keeps the user's text and attachments
-      // in place (editor locked, button spinning via `submitting`) until the
-      // server accepts the send. Nothing is written into the caches, and the
-      // draft is never cleared, before the roundtrip settles — a slow send never
-      // reads as "posted but the box is still full", and a rejected one keeps
-      // the draft for retry (ChatInput never cleared it).
+      let workflowAttachment: WorkflowAttachment | undefined;
       let result;
       try {
-        const sendOptions = options?.queue ? { ...workflowAttachment, queue: true } : workflowAttachment;
+        const prepared = await workflow.prepare(workflowConfirmPlanHash);
+        if (prepared === false) return false;
+        if (kickoff && !prepared) {
+          requirement.missingWorkflow();
+          return false;
+        }
+        workflowAttachment = prepared && kickoff
+          ? { ...prepared, workflow_requirement_start: kickoff }
+          : prepared;
+        apiLogger.info("sendChatMessage.start", {
+          sessionId: activeSessionId,
+          isNewSession,
+          agentId: activeAgent.id,
+          contentLength: finalContent.length,
+          attachmentCount: attachmentIds?.length ?? 0,
+        });
+
+        sessionId = await ensureSession(kickoff ? requirement.fields.projectId : undefined);
+        if (!sessionId) {
+          apiLogger.warn("sendChatMessage aborted: ensureSession returned null");
+          return false;
+        }
+        // Keep the text and attachments until the server accepts this turn.
+        // Pin both requests to the workspace where the send started.
+        const sendOptions = { ...workflowAttachment, queue: options?.queue, workspace: { workspaceId: wsId } };
         result = decisionMessageId
           ? await api.sendChatMessage(sessionId, finalContent, attachmentIds, sendOptions, decisionMessageId)
-          : sendOptions
-            ? await api.sendChatMessage(sessionId, finalContent, attachmentIds, sendOptions)
-            : await api.sendChatMessage(sessionId, finalContent, attachmentIds);
+          : await api.sendChatMessage(sessionId, finalContent, attachmentIds, sendOptions);
       } catch (err) {
         apiLogger.error("sendChatMessage.error", { sessionId, err });
         // seeyon: preserve the unsent confirmation and open the existing plan for review.
-        if (workflow.handleSendError(err) || (kickoff && requirement.handleError(err))) return false;
+        if (getCurrentWsId() !== wsId) return false;
+        if (sessionId && (workflow.handleSendError(err) || (kickoff && requirement.handleError(err)))) return false;
         // Invoke permission can be revoked mid-session; the send is refused with
         // a structured 403 before anything persists (MUL-4525). Surface the
         // specific cause so the user knows it is a permission change, not a
@@ -660,6 +647,9 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
                 : t(($) => $.input.send_failed_toast),
         );
         return false;
+      } finally {
+        // A concurrent send in another workspace owns its own Stop intent.
+        if (sendAwaitingTaskRef.current === sendAttempt) sendAwaitingTaskRef.current = null;
       }
       if (!("message_id" in result)) {
         toast.info(t(($) => $.message_list.decision_resolved));
@@ -719,26 +709,28 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
       if (sessionId !== activeSessionId) {
         void refetchChatSessionsAfterCommit(qc, chatKeys.sessions(wsId));
       }
-      // Cache primed → publish the new active session, but only if the user
-      // hasn't navigated away mid-send. See isStillOnComposeTarget. commitInput
-      // clears the sent draft, and scrubs the shared editor only when the user
-      // is still on the session they sent from.
-      const live = useChatStore.getState();
-      const stillOnSourceSession = isStillOnComposeTarget(live.activeSessionId, activeSessionId);
-      if (stillOnSourceSession) {
-        setActiveSession(sessionId);
+      // Both workspaces can have a null session for a new chat. Only the
+      // source workspace can publish the session or consume its draft.
+      const stillInSourceWorkspace = getCurrentWsId() === wsId;
+      if (stillInSourceWorkspace) {
+        const live = useChatStore.getState();
+        const stillOnSourceSession = isStillOnComposeTarget(live.activeSessionId, activeSessionId);
+        if (stillOnSourceSession) {
+          setActiveSession(sessionId);
+        }
+        commitInput?.({ extraDraftKeys: [sessionId], clearEditor: stillOnSourceSession });
+        if (isNewSession) workflow.clear();
+        if (kickoff) requirement.reset();
       }
-      commitInput?.({ extraDraftKeys: [sessionId], clearEditor: stillOnSourceSession });
-      if (isNewSession) workflow.clear();
-      if (kickoff) {
-        pendingRequirementSession.current = null;
-        requirement.reset();
-      }
+      if (kickoff && pendingRequirementSession.current?.id === sessionId) pendingRequirementSession.current = null;
 
-      if (stopRequestedBeforeTaskRef.current) {
-        stopRequestedBeforeTaskRef.current = false;
+      // A Stop pressed before the task id existed still applies after a
+      // workspace switch. The source draft was never consumed in that case, so
+      // nothing needs restoring into the composer now showing another
+      // workspace.
+      if (sendAttempt.stopRequested) {
         await cancelChatTask(result.task_id, sessionId, {
-          restoreDraftToInput: true,
+          restoreDraftToInput: stillInSourceWorkspace,
           source: "deferred-send",
         });
         return false;
@@ -786,7 +778,7 @@ export function useChatController(opts?: { isActive?: boolean; requirementMode?:
       return;
     }
     if (!isTaskMessageTaskId(pendingTaskId)) {
-      stopRequestedBeforeTaskRef.current = true;
+      if (sendAwaitingTaskRef.current) sendAwaitingTaskRef.current.stopRequested = true;
       apiLogger.info("cancelTask.deferred until server task id", {
         taskId: pendingTaskId,
         sessionId: activeSessionId,

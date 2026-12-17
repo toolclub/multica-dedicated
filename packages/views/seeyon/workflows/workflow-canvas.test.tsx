@@ -58,7 +58,8 @@ vi.mock("./linked-issue-summary", () => ({
   LinkedIssueSummary: ({ issueId }: { issueId?: string }) => {summaryRender(issueId); return <span data-testid="linked-issue-summary">{issueId ?? "none"}</span>;},
 }));
 vi.mock("./workflow-panel-chat", () => ({
-  default: ({agentId}: {agentId: string}) => <div data-testid="panel-conversation">{agentId}</div>,
+  default: ({agentId, target, targetKey}: {agentId: string; target?: string; targetKey?: string}) =>
+    <div data-testid="panel-conversation">{agentId} {target} {targetKey}</div>,
 }));
 import { WorkflowCanvas } from "./workflow-canvas";
 import { WorkflowDialog } from "./workflow-dialog";
@@ -314,7 +315,7 @@ it("undoes and redoes connections, auto layout, and deleting a node together wit
 });
 
 const panelGraph = {
-  nodes: [{id:"review", title:"Directory review", description:"Review department filters", position:{x:0,y:0}}],
+  nodes: [{id:"review", title:"Directory review", description:"Review department filters", assignee:null, position:{x:0,y:0}}],
   edges: [],
 };
 const panelDocument = documentSchema.parse({
@@ -370,5 +371,32 @@ it("keeps the editor usable when Mika is configured or removed while the panel i
     expect(await screen.findByRole("textbox", {name:/^Title/})).toBeVisible();
     expect(screen.queryByTestId("panel-conversation")).toBeNull();
     expect(screen.queryByRole("button",{name:"Mika"})).toBeNull();
+  } finally {view.unmount();client.clear();}
+});
+
+it("opens template assistance on the current canvas, including a new unsaved step, without requiring an instance", async () => {
+  const client = panelClient([panelMika]);
+  const ensureTemplate = vi.fn();
+  const templatePanel = { workspaceId: "ws", ensureTemplate };
+  const view = render(<QueryClientProvider client={client}>
+    <WorkflowCanvas wsId="ws" graph={panelGraph} templatePanel={templatePanel} onChange={vi.fn()} />
+  </QueryClientProvider>);
+  try {
+    const chat = await screen.findByTestId("panel-conversation");
+    expect(chat).toBeVisible();
+    expect(ensureTemplate).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("combobox", {name:"Node details"}), { target: { value:"review" } });
+    expect(chat).toHaveTextContent("Directory review node:review");
+    fireEvent.click(screen.getByRole("button", {name:"Edit manually"}));
+    expect(screen.getByRole("textbox", {name:/^Title/})).toHaveValue("Directory review");
+    const draft = { ...panelGraph, nodes: panelGraph.nodes.map(node => ({...node, title:"Draft review"})) };
+    view.rerender(<QueryClientProvider client={client}>
+      <WorkflowCanvas wsId="ws" graph={draft} panel={{ ...panelDocument, kind:"template" }}
+        templatePanel={templatePanel} localEdits onChange={vi.fn()} />
+    </QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", {name:"Mika"}));
+    expect(chat).toBeVisible();
+    expect(chat).toHaveTextContent("Draft review node:review");
+    expect(ensureTemplate).not.toHaveBeenCalled();
   } finally {view.unmount();client.clear();}
 });

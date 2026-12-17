@@ -5,6 +5,7 @@ export const workflowReferencePollInterval = (count: number) => count > 0 ? 30_0
 export const workflowExecutionPollInterval = (state?: string) => state === "completed" ? 30_000 : 5_000;
 export const workflowKeys = {
   all: (wsId: string) => ["workspaces", wsId, "seeyon-workflows"] as const,
+  panel: (wsId: string, kind: string) => ["workspaces", wsId, "workflow-panel-chat", kind] as const,
   statusContexts: (wsId: string) => [...workflowKeys.all(wsId), "status-contexts"] as const,
   execution: (wsId: string, id: string) => [...workflowKeys.all(wsId), "execution", id] as const,
 };

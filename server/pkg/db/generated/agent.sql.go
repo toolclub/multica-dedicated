@@ -1689,7 +1689,7 @@ const claimAgentTask = `-- name: ClaimAgentTask :one
 UPDATE agent_task_queue
 SET status = 'dispatched',
     dispatched_at = now(),
-    first_dispatched_at = now(),
+    first_dispatched_at = COALESCE(first_dispatched_at, now()),
     prepare_lease_expires_at = now() + make_interval(secs => $1::double precision)
 WHERE id = (
     SELECT atq.id FROM agent_task_queue atq
@@ -4931,8 +4931,9 @@ type GetAgentToolDetailsReadersRow struct {
 
 // Who may read the inputs and outputs of the agent's tool calls. Readers is
 // only filled when the agent restricts them: the agent's owner and the
-// workspace's owners and admins. Read on every message batch a run reports,
-// so it is one indexed lookup and costs nothing more for unrestricted agents.
+// workspace's owners and admins. One indexed lookup that costs nothing more
+// for unrestricted agents. GetTaskMessageReportTarget builds the same list
+// for a run's message batches; keep the two in step.
 func (q *Queries) GetAgentToolDetailsReaders(ctx context.Context, id pgtype.UUID) (GetAgentToolDetailsReadersRow, error) {
 	row := q.db.QueryRow(ctx, getAgentToolDetailsReaders, id)
 	var i GetAgentToolDetailsReadersRow
@@ -10085,7 +10086,10 @@ UPDATE agent_task_queue AS task
 SET status = 'queued',
     runtime_id = COALESCE(enqueue_agent.runtime_id, task.runtime_id),
     dispatched_at = NULL,
-    first_dispatched_at = NULL,
+    -- A failed payload build is another delivery of the same attempt.
+    -- Only an actual runtime rebind gets a new delivery window.
+    first_dispatched_at = CASE WHEN COALESCE(enqueue_agent.runtime_id, task.runtime_id) IS DISTINCT FROM task.runtime_id
+                              THEN NULL ELSE COALESCE(task.first_dispatched_at, task.dispatched_at) END,
     prepare_lease_expires_at = NULL,
     delivered_comment_ids = '{}'
 FROM enqueue_agent
@@ -10095,14 +10099,18 @@ WHERE task.id = $1
   AND task.status = 'dispatched'
   AND task.started_at IS NULL
   AND task.dispatched_at = $3
+  -- Leave an expired claim dispatched for FailUndeliveredDispatchedTasks.
+  AND (COALESCE(enqueue_agent.runtime_id, task.runtime_id) IS DISTINCT FROM task.runtime_id
+       OR COALESCE(task.first_dispatched_at, task.dispatched_at) >= now() - make_interval(secs => $4::double precision))
   AND lock_task_owner_rows(task.agent_id, task.issue_id, COALESCE(enqueue_agent.runtime_id, task.runtime_id))
 RETURNING task.id, task.agent_id, task.issue_id, task.status, task.priority, task.dispatched_at, task.started_at, task.completed_at, task.result, task.error, task.created_at, task.context, task.runtime_id, task.session_id, task.work_dir, task.trigger_comment_id, task.chat_session_id, task.autopilot_run_id, task.attempt, task.max_attempts, task.parent_task_id, task.failure_reason, task.trigger_summary, task.force_fresh_session, task.is_leader_task, task.wait_reason, task.initiator_user_id, task.handoff_note, task.prepare_lease_expires_at, task.squad_id, task.runtime_mcp_overlay, task.escalation_for_task_id, task.fire_at, task.originator_user_id, task.runtime_connected_apps, task.coalesced_comment_ids, task.delivered_comment_ids, task.chat_input_task_id, task.chat_finalize_deferred_at, task.originator_source, task.delegated_from_task_id, task.retry_of_task_id, task.rerun_of_task_id, task.rule_version_id, task.trigger_evidence_kind, task.trigger_evidence_ref_id, task.accountable_user_id, task.session_rollout_missing, task.retired_session_id, task.quick_actions_disabled, task.regenerate_quick_actions_for, task.branch_name, task.durable_work_dir, task.channel_context_revision, task.comment_thread_id, task.ldap_stop_ack_at, task.cancelled_by_type, task.cancelled_by_id, task.cancelled_by_name, task.runtime_credential_overlay, task.issue_snapshot, task.workflow_step, task.usage_squad_id, task.doc_id, task.doc_thread_id, task.doc_comment_id, task.transcript_purged_at, task.transcript_purged_by, task.first_dispatched_at, task.workspace_id
 `
 
 type RequeueAgentTaskAfterClaimFailureParams struct {
-	TaskID       pgtype.UUID        `json:"task_id"`
-	RuntimeID    pgtype.UUID        `json:"runtime_id"`
-	DispatchedAt pgtype.Timestamptz `json:"dispatched_at"`
+	TaskID             pgtype.UUID        `json:"task_id"`
+	RuntimeID          pgtype.UUID        `json:"runtime_id"`
+	DispatchedAt       pgtype.Timestamptz `json:"dispatched_at"`
+	DeliveryWindowSecs float64            `json:"delivery_window_secs"`
 }
 
 // Claim finalization (task token + optional comment receipt) failed before any
@@ -10113,7 +10121,12 @@ type RequeueAgentTaskAfterClaimFailureParams struct {
 // An undelivered claim follows the current binding when returned to the queue.
 // Lock the agent before the task, as the binding transaction does.
 func (q *Queries) RequeueAgentTaskAfterClaimFailure(ctx context.Context, arg RequeueAgentTaskAfterClaimFailureParams) (AgentTaskQueue, error) {
-	row := q.db.QueryRow(ctx, requeueAgentTaskAfterClaimFailure, arg.TaskID, arg.RuntimeID, arg.DispatchedAt)
+	row := q.db.QueryRow(ctx, requeueAgentTaskAfterClaimFailure,
+		arg.TaskID,
+		arg.RuntimeID,
+		arg.DispatchedAt,
+		arg.DeliveryWindowSecs,
+	)
 	var i AgentTaskQueue
 	err := row.Scan(
 		&i.ID,
@@ -10726,6 +10739,44 @@ func (q *Queries) TransferProductAgentsOwner(ctx context.Context, arg TransferPr
 		return nil, err
 	}
 	return items, nil
+}
+
+const unbindAgentBuilderCarriersWithWorkByRuntime = `-- name: UnbindAgentBuilderCarriersWithWorkByRuntime :execrows
+UPDATE agent a
+SET runtime_id = NULL, updated_at = now()
+WHERE a.runtime_id = $1
+  AND a.kind = 'system'
+  AND a.system_key LIKE 'agent_builder:%'
+  AND EXISTS (
+    SELECT 1 FROM chat_session cs
+    WHERE cs.agent_id = a.id
+      AND cs.status = 'active'
+      AND (
+        EXISTS (SELECT 1 FROM chat_message m WHERE m.chat_session_id = cs.id)
+        OR EXISTS (SELECT 1 FROM agent_builder_draft d WHERE d.chat_session_id = cs.id)
+      )
+  )
+`
+
+// Retiring one custom runtime instance, and retention GC, keep every Builder
+// conversation its creator can still return to: an active session with a
+// message or a saved configuration. Its carrier becomes unbound (the same state
+// a runtime access revocation leaves) instead of being deleted with the
+// runtime's other system agents, so the session, its draft and its task history
+// survive and the creator picks a runtime they can use before the next message.
+// Archived and untouched sessions match nothing here and are still removed by
+// the system-agent cleanup that follows.
+//
+// Callers MUST lock the runtime's system-agent chat sessions first
+// (LockChatSessionsBySystemRuntimeAgents): a Builder send or runtime switch
+// locks the session before the carrier, and taking the carrier first could
+// deadlock with it.
+func (q *Queries) UnbindAgentBuilderCarriersWithWorkByRuntime(ctx context.Context, runtimeID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, unbindAgentBuilderCarriersWithWorkByRuntime, runtimeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateAgent = `-- name: UpdateAgent :one

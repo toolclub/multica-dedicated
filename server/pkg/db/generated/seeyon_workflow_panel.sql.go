@@ -56,11 +56,39 @@ func (q *Queries) SeeyonDeleteWorkspacePanelChats(ctx context.Context, workspace
 	return err
 }
 
+const seeyonEnsurePanelTemplate = `-- name: SeeyonEnsurePanelTemplate :exec
+INSERT INTO seeyon_workflow_document (id, workspace_id, owner_id, kind, name, graph)
+VALUES ($1, $2, $3, 'template', $4, $5)
+ON CONFLICT (id) DO NOTHING
+`
+
+type SeeyonEnsurePanelTemplateParams struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	OwnerID     pgtype.UUID `json:"owner_id"`
+	Name        string      `json:"name"`
+	Graph       []byte      `json:"graph"`
+}
+
+// If the first send lost its response, recover the document without
+// overwriting any edits already made by another member.
+func (q *Queries) SeeyonEnsurePanelTemplate(ctx context.Context, arg SeeyonEnsurePanelTemplateParams) error {
+	_, err := q.db.Exec(ctx, seeyonEnsurePanelTemplate,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.Name,
+		arg.Graph,
+	)
+	return err
+}
+
 const seeyonFindWorkflowPanelChat = `-- name: SeeyonFindWorkflowPanelChat :one
 SELECT c.id, c.workspace_id, c.agent_id, c.creator_id, c.title, c.session_id, c.work_dir, c.status, c.created_at, c.updated_at, c.unread_since, c.runtime_id, c.last_read_at, c.is_agent_intro, c.pinned_at, c.project_id, c.explicitly_created_at FROM chat_session c
 JOIN seeyon_workflow_panel_chat p ON p.workspace_id=c.workspace_id AND p.chat_session_id=c.id
 WHERE p.workspace_id=$1 AND p.document_id=$2
-  AND p.issue_id=$3 AND c.creator_id=$4
+  AND p.issue_id IS NOT DISTINCT FROM $3::uuid
+  AND c.creator_id=$4
   AND c.agent_id=$5 AND c.status='active'
   AND c.project_id IS NOT DISTINCT FROM $6::uuid
 ORDER BY c.created_at DESC, c.id DESC LIMIT 1

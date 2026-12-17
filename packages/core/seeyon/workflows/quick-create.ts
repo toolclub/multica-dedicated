@@ -24,6 +24,7 @@ export async function openWorkflowConversation(
 ) {
   const id = input.attachment.workflow_reference_id;
   const reference = await workflowApi.get(id);
+  const workspace = { workspaceId: reference.workspaceId };
   const previous = pending.get(id);
   if (!reference.projectId || (input.projectId && input.projectId !== reference.projectId)) {
     throw new Error("workflow_project_mismatch");
@@ -39,19 +40,19 @@ export async function openWorkflowConversation(
   let session = previous?.projectId === reference.projectId ? await api.getChatSession(previous.sessionId) : undefined;
   if (session && (!session.id || session.project_id !== reference.projectId)) throw new Error("workflow_project_mismatch");
   if (!session) {
-    const [agents, members] = await Promise.all([api.listAgents(), api.listMembers(reference.workspaceId)]);
+    const [agents, members] = await Promise.all([api.listAgents({workspace_id: reference.workspaceId}), api.listMembers(reference.workspaceId)]);
     const role = members.find(member => member.user_id === input.userId)?.role ?? null;
     const mika = findWorkflowMika(agents, {userId: input.userId ?? null, role});
     if (!mika) throw new Error("workflow_coordinator_required");
     const created = parseWithFallback<ChatSession | null>(
-      await api.createChatSession({agent_id:mika.id,title:reference.name,project_id:reference.projectId}),
+      await api.createChatSession({agent_id:mika.id,title:reference.name,project_id:reference.projectId}, workspace),
       ChatSessionSchema, null, {endpoint:"POST /api/chat/sessions"},
     );
     if (!created?.id) throw new Error("Invalid workflow conversation response");
     session = created;
   }
   pending.set(id, {sessionId:session.id, projectId:reference.projectId, content:input.content});
-  await api.sendChatMessage(session.id, input.content, input.attachmentIds, input.attachment);
+  await api.sendChatMessage(session.id, input.content, input.attachmentIds, { ...input.attachment, workspace });
   return { session, keepDraft: false };
 }
 export function useWorkflowConversation(wsId: string) {

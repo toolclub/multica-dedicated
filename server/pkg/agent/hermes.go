@@ -715,7 +715,8 @@ func (b *hermesBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 		// agentCapabilities.mcpCapabilities; sending an http/sse entry to
 		// a runtime that says it only supports stdio reliably rejects the
 		// whole session/new request.
-		mcpServers = filterACPMcpServersByCapability(mcpServers, extractACPMcpCapabilities(initResult), "hermes", b.cfg)
+		var mcpDropNotice string
+		mcpServers, mcpDropNotice = filterACPMcpServersForTurn(mcpServers, extractACPMcpCapabilities(initResult), "hermes", b.cfg)
 
 		// 2. Create or resume a session.
 		cwd := opts.Cwd
@@ -916,7 +917,7 @@ func (b *hermesBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 		if opts.ResumeExpected && !resumeLanded && opts.ResumeFallbackPrompt != "" {
 			turnPrompt = opts.ResumeFallbackPrompt
 		}
-		turnPrompt = hermesTurnText(turnPrompt, opts.ResumeExpected, resumeLanded, opts.ResumeContinuityNotice)
+		turnPrompt = hermesTurnText(turnPrompt, opts.ResumeExpected, resumeLanded, opts.ResumeContinuityNotice) + mcpDropNotice
 		if opts.OnPromptPrepared != nil {
 			opts.OnPromptPrepared(opts.ResumeExpected && !resumeLanded, turnPrompt)
 		}

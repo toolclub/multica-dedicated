@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { workflowKeys } from "./queries";
+import { workflowKeys, workflowTemplatesOptions } from "./queries";
 import type {
   WorkflowDocument,
   WorkflowExecution,
@@ -72,13 +72,19 @@ export function invalidateWorkflowIssueQueries(
 export function invalidateWorkflowProposal(client: QueryClient, wsId: string | null, chatSessionId: string | undefined): void {
   if (!wsId || !chatSessionId) return;
   const queryKey = [...workflowKeys.all(wsId), "references", chatSessionId];
+  // A fast reply may finish before the editor observes the pending task.
+  let inTemplate = client.getQueriesData<string>({ queryKey: workflowKeys.panel(wsId, "template") })
+    .some(([, session]) => session === chatSessionId);
   for (const [, data] of client.getQueriesData({ queryKey })) {
     if (!Array.isArray(data)) continue;
     for (const document of data) {
-      if (document && typeof document.id === "string") {
+      if (document?.kind === "template" && document.panelChat) {
+        inTemplate = true;
+      } else if (document && typeof document.id === "string") {
         void client.invalidateQueries({ queryKey: workflowKeys.execution(wsId, document.id) });
       }
     }
   }
+  if (inTemplate) void client.invalidateQueries({ queryKey: workflowTemplatesOptions(wsId).queryKey });
   void client.invalidateQueries({ queryKey });
 }

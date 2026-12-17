@@ -12,6 +12,8 @@ import {
   workflowReferencesOptions,
   workflowExecutionOptions,
   workflowKeys,
+  workflowLibraryHref,
+  matchesAppliedPlan,
   useWorkflowDraftStore,
   validateGraph,
   restoreWorkflowDraft,
@@ -33,11 +35,6 @@ import { WorkflowPlanPreview } from "./workflow-plan-preview";
 import { WorkflowMark } from "./workflow-mark";
 import { useWorkflowCopy } from "./copy";
 import { useT } from "../../i18n";
-
-function matchesAppliedPlan(document: WorkflowDocument) {
-  return (document.activeName == null || document.name === document.activeName) &&
-    JSON.stringify(document.graph) === JSON.stringify(document.activeGraph ?? document.graph);
-}
 
 export function useWorkflowAttachment(
   wsId: string,
@@ -95,7 +92,7 @@ export function useWorkflowAttachment(
   const document = bound ? refs.data?.[0] : draft.data;
   const execution = useQuery({
     ...workflowExecutionOptions(wsId, document?.id ?? ""),
-    enabled: enabled && !!document?.activeRevision && !!owner.chatSessionId && (config.data?.enabled === true || !!document.issueId),
+    enabled: enabled && document?.kind !== "template" && !!document?.activeRevision && !!owner.chatSessionId && (config.data?.enabled === true || !!document.issueId),
   });
   const canConfirm = execution.data?.state === "unconfirmed" &&
     (!execution.data.allowedActions || execution.data.allowedActions.includes("confirm"));
@@ -244,7 +241,7 @@ export function useWorkflowAttachment(
   const unassigned = preview?.graph.nodes.filter(node => !node.assignee?.id).length ?? 0;
   const pendingPlan = compose && preview && (templateDraft || localDraft?.dirty || !document?.activeRevision || unassigned > 0 ||
     !matchesAppliedPlan(document));
-  const ui = document?.panelChat && document.issueId ? <PanelLink issueId={document.issueId} name={document.name}/> :
+  const ui = document?.panelChat ? <PanelLink document={document} /> :
     enabled && (config.data?.enabled || document || localDraft) ? (
       <div className={compose ? "min-w-0" : "px-3 py-2"} data-testid="workflow-attachment">
         <div className="flex flex-wrap items-center gap-2">
@@ -402,12 +399,19 @@ export function useWorkflowAttachment(
   }, [enabled, owner.chatSessionId, document, config.data?.enabled, localDraft?.dirty]);
   return { ui, withConfirmation, prepare, clear, document, handleSendError, decisions, resolvingChat, queueFollowUp };
 }
-function PanelLink({issueId, name}: {issueId: string; name: string}) {
+function PanelLink({ document }: { document: WorkflowDocument }) {
   const paths = useWorkspacePaths();
-  const {t} = useT("workflowOrchestration");
-  return <AppLink className="block truncate px-3 py-2 text-caption text-brand hover:underline" href={paths.issueDetail(issueRouteRef({ id: issueId, identifier: null }))}>
-    {t($=>$.panel.parent)} · {name}
-  </AppLink>;
+  const { t } = useT("workflowOrchestration");
+  const template = document.kind === "template";
+  const href = template
+    ? workflowLibraryHref(paths.settings()) + "&workflowTemplate=" + encodeURIComponent(document.id)
+    : document.issueId && paths.issueDetail(issueRouteRef({ id: document.issueId, identifier: null }));
+  if (!href) return null;
+  return (
+    <AppLink className="block truncate px-3 py-2 text-caption text-brand hover:underline" href={href}>
+      {template ? t(($) => $.panel.openTemplate) : t(($) => $.panel.parent)} · {document.name}
+    </AppLink>
+  );
 }
 
 export function IssueWorkflowReference({

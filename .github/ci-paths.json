@@ -53,6 +53,7 @@
   "backend": [
     "server/**",
     "e2e/seeyon-requirement-quick-start-real.spec.ts",
+    "packages/core/agents/mcp-support.ts",
     "packages/core/runtimes/cli-version.ts",
     "packages/core/types/inbox.ts",
     ".multica/environments.toml",
@@ -119,6 +120,7 @@
     "scripts/brand/*.mjs",
     "scripts/motion/*.mjs",
     "scripts/pr-shots",
+    "scripts/co-author",
     "server/cmd/multica/cmd_auth.go",
     "docs/assets/logo-*.svg",
     ".github/workflows/mobile-verify.yml",

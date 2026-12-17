@@ -21,7 +21,7 @@ func (d *Daemon) reportAgentAppWarnings(ctx context.Context, task Task, seq *ato
 	}
 	reportCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := d.client.ReportTaskMessages(reportCtx, task.ID, []TaskMessageData{message}); err != nil {
+	if _, err := d.client.ReportTaskMessages(reportCtx, task.ID, []TaskMessageData{message}, 0); err != nil {
 		logger.Warn("could not persist application availability notice", "task_id", task.ID)
 	}
 }

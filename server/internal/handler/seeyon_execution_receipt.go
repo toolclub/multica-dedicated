@@ -28,30 +28,35 @@ func writeExecutionReceiptError(w http.ResponseWriter, err error) bool {
 
 // A shared Agent runs on its publisher's machine. Only a dispatch-scoped
 // receipt may use runtime ownership instead of membership in the receiver.
-func (h *Handler) authorizeSharedExecutionReceipt(w http.ResponseWriter, r *http.Request, task db.AgentTaskQueue) (bool, bool) {
+func (h *Handler) authorizeSharedExecutionReceipt(w http.ResponseWriter, r *http.Request, task db.AgentTaskQueue, joined *db.AgentRuntime) (bool, bool) {
 	if !ldapauth.Only() || r.Header.Get(executionlease.ReceiptRuntimeHeader) == "" {
 		return false, false
 	}
-	runtime, err := h.Queries.GetAgentRuntime(r.Context(), task.RuntimeID)
-	if err != nil {
-		ldapError(w, ldapauth.VerificationReadError(err))
+	if joined == nil {
+		runtime, err := h.Queries.GetAgentRuntime(r.Context(), task.RuntimeID)
+		if err != nil {
+			ldapError(w, ldapauth.VerificationReadError(err))
+			return true, false
+		}
+		joined = &runtime
+	}
+	if !joined.WorkspaceID.Valid {
+		ldapError(w, ldapauth.ErrRevoked)
 		return true, false
 	}
-	if !daemonRuntimeBindingAllowed(r, runtime.DaemonID, runtime.OwnerID) {
+	if !daemonRuntimeBindingAllowed(r, joined.DaemonID, joined.OwnerID) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return true, false
 	}
 	return true, h.validateExecutionReceipt(w, r, task)
 }
 
-func executionReceiptMessageTimes(ctx context.Context, task db.AgentTaskQueue, messages []TaskMessageRequest, fallback []string, now time.Time) []string {
-	if _, ok := executionlease.ReceiptFromContext(ctx); !ok {
+func executionReceiptMessageTimes(ctx context.Context, messages []TaskMessageRequest, fallback []string, now time.Time) []string {
+	receipt, ok := executionlease.ReceiptFromContext(ctx)
+	if !ok || receipt.DispatchedAt.IsZero() {
 		return fallback
 	}
-	start := task.DispatchedAt.Time
-	if !task.DispatchedAt.Valid {
-		return fallback
-	}
+	start := receipt.DispatchedAt
 	times := make([]string, len(messages))
 	for i, msg := range messages {
 		if msg.CreatedAt == nil || msg.CreatedAt.IsZero() || msg.CreatedAt.Before(start) || msg.CreatedAt.After(now.Add(maxTaskMessageClockSkew)) {

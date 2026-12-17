@@ -5,7 +5,7 @@ import { issueKeys } from "../../issues/queries";
 import { QueryClient } from "@tanstack/react-query";
 import { invalidateWorkflowIssueQueries, invalidateWorkflowProposal } from "./ws-updaters";
 import { documentSchema, workflowExecutionSchema } from "./schema";
-import { workflowKeys, workflowReferencesOptions } from "./queries";
+import { workflowKeys, workflowReferencesOptions, workflowTemplatesOptions } from "./queries";
 
 it("refreshes only the completed chat's proposal and execution without discarding cached content", () => {
   const client=new QueryClient();
@@ -80,4 +80,27 @@ it("handles same-revision binding events before ordinary issue deduplication wit
   expect(client.getQueryState(other)?.isInvalidated).toBe(false);
   expect(client.getQueryData(issueKeys.detail("ws", "parent"))).toEqual(issue);
   client.clear();
+});
+
+it("refreshes the template library on a fast reply in the editor or chat history, without fetching execution", () => {
+  const client = new QueryClient();
+  const templates = workflowTemplatesOptions("ws").queryKey;
+  const execution = workflowKeys.execution("ws", "doc");
+  client.setQueryData(templates, []);
+  client.setQueryData(execution, {});
+  client.setQueryData([...workflowKeys.panel("ws", "template"), "doc"], "panel");
+  invalidateWorkflowProposal(client, "ws", "unrelated");
+  expect(client.getQueryState(templates)?.isInvalidated).toBe(false);
+  invalidateWorkflowProposal(client, "ws", "panel");
+  expect(client.getQueryState(templates)?.isInvalidated).toBe(true);
+  client.setQueryData(templates, []);
+  client.setQueryData(workflowReferencesOptions("ws", { chatSessionId: "history" }).queryKey, [
+    documentSchema.parse({
+      id: "doc", kind: "template", panel_chat: true, workspace_id: "ws", name: "Directory",
+      version: 1, graph: { nodes: [], edges: [] }, created_at: "now", updated_at: "now",
+    }),
+  ]);
+  invalidateWorkflowProposal(client, "ws", "history");
+  expect(client.getQueryState(templates)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(execution)?.isInvalidated).toBe(false);
 });

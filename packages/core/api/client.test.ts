@@ -2418,6 +2418,35 @@ describe("ApiClient", () => {
       });
     });
 
+    it("keeps the original workspace and Mika decision when credential sharing is confirmed after navigation", async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(Response.json({ code: CREDENTIAL_CONFIRMATION_CODE, names: ["WORKFLOW_TOKEN"] }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ decision_resolved: true }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = new ApiClient("https://api.example.test");
+      const options = { workspace: { workspaceId: "ws-source" }, workflow_reference_id: "plan", workflow_revision: 4 };
+      const result = client.sendChatMessage("s1", "Publish", ["proof"], options, "decision-1");
+      await vi.waitFor(() => expect(pendingCredentialConfirmation()?.names).toEqual(["WORKFLOW_TOKEN"]));
+      try {
+        setCurrentWorkspace("other", "ws-other");
+        settleCredentialConfirmation(true);
+        await expect(result).resolves.toEqual({ decision_resolved: true });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        for (const [index, [, init]] of fetchMock.mock.calls.entries()) {
+          const headers = new Headers(init.headers);
+          expect(headers.get("X-Workspace-ID")).toBe("ws-source");
+          expect(headers.get("X-Workspace-Slug")).toBe("");
+          expect(headers.get(CREDENTIAL_CONFIRMATION_HEADER)).toBe(index === 0 ? null : "1");
+          expect(JSON.parse(init.body)).toEqual({
+            content: "Publish", attachment_ids: ["proof"], decision_message_id: "decision-1",
+            workflow_reference_id: "plan", workflow_revision: 4, steer: false,
+          });
+        }
+      } finally {
+        setCurrentWorkspace(null, null);
+      }
+    });
+
     it("sends an explicit workflow confirmation intent in the same chat request", async () => {
       const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
         message_id: "m1", task_id: "t1", created_at: "2026-08-01T00:00:00Z",
@@ -2537,6 +2566,30 @@ describe("ApiClient explicit workspace targeting", () => {
       "proxima-centauri",
     );
     expect(slugHeaderOf(fetchMock)).toBe("proxima-centauri");
+  });
+
+  // A chat send that started in one workspace must land there even if the
+  // user switches workspaces while the request is in flight.
+  it("binds chat session creation and sends to the given workspace id", async () => {
+    const createMock = stubOk({ id: "session-1" });
+    await new ApiClient("https://api.example.test").createChatSession(
+      { agent_id: "agent-1" },
+      { workspaceId: "ws-source" },
+    );
+    const createHeaders = createMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(createHeaders["X-Workspace-ID"]).toBe("ws-source");
+    expect(createHeaders["X-Workspace-Slug"]).toBe("");
+
+    const sendMock = stubOk({ message_id: "m1", task_id: "t1", created_at: "2026-08-01T00:00:00Z" });
+    await new ApiClient("https://api.example.test").sendChatMessage("session-1", "hello", undefined, {
+      queue: true,
+      workspace: { workspaceId: "ws-source" },
+    });
+    const [, sendInit] = sendMock.mock.calls[0]!;
+    const sendHeaders = sendInit?.headers as Record<string, string>;
+    expect(sendHeaders["X-Workspace-ID"]).toBe("ws-source");
+    expect(sendHeaders["X-Workspace-Slug"]).toBe("");
+    expect(JSON.parse(sendInit?.body as string)).toEqual({ content: "hello", steer: false });
   });
 
   it("omits the header when no slug is given, leaving the ambient one", async () => {

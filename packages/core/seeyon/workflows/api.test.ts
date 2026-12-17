@@ -351,6 +351,17 @@ it("old servers retain template editing while workspace-wide library views are u
   expect(await workflowApi.config()).toEqual({ enabled: true, supports_workflow_library: true, supports_status_intent: true });
 });
 
+it("looks up the template panel independently of a running instance", async () => {
+  const request = vi.spyOn(ApiClient.prototype, "requestJSON");
+  request.mockResolvedValueOnce({ session_id: "" }).mockResolvedValueOnce({ session_id: 3 });
+  expect(await workflowApi.panelChat("a/b", "mika&", "template")).toBe("");
+  expect(request).toHaveBeenCalledWith(
+    "/api/seeyon/workflows/templates/a%2Fb/panel-chat?agent_id=mika%26",
+    expect.objectContaining({ method: "GET" }),
+  );
+  await expect(workflowApi.panelChat("a", "mika", "template")).rejects.toThrow("Invalid workflow chat response");
+});
+
 it("distinguishes a new workflow conversation from an invalid chat lookup", async () => {
   const id = "019b9af4-1880-7fcc-9e2f-6a93fcb997b4";
   const reply = (session_id: unknown) => new Response(JSON.stringify({session_id}), {status: 200});

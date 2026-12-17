@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitBranch, Target as MousePointerClick, X } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useAuthStore } from "@multica/core/auth";
+import { useChatStore } from "@multica/core/chat";
 import { chatSessionsOptions, pendingChatTaskOptions } from "@multica/core/chat/queries";
 import { useMarkChatSessionRead } from "@multica/core/chat/mutations";
 import {
+  matchesAppliedPlan,
   usePanelConversation,
   workflowKeys,
+  type TemplatePanelOptions,
   type WorkflowDocument,
   type PanelMessage,
 } from "@multica/core/seeyon/workflows";
@@ -24,7 +27,8 @@ import { useT } from "../../i18n";
 
 type Props = {
   agentId: string;
-  document: WorkflowDocument;
+  document?: WorkflowDocument;
+  template?: TemplatePanelOptions;
   target?: string;
   targetKey?: string;
   localEdits: boolean;
@@ -34,6 +38,7 @@ type Props = {
 
 export default function WorkflowPanelChat({
   document,
+  template,
   agentId,
   target,
   targetKey,
@@ -44,9 +49,9 @@ export default function WorkflowPanelChat({
   const { t } = useT("workflowOrchestration");
   const { t: chat } = useT("chat");
   const qc = useQueryClient();
-  const { conversation, send } = usePanelConversation(document, agentId);
+  const { conversation, send } = usePanelConversation(document, agentId, template);
   const session = conversation.data || null;
-  const ws = document.workspaceId;
+  const ws = template?.workspaceId ?? document?.workspaceId ?? "";
   const pending = useQuery({ ...pendingChatTaskOptions(session ?? ""), refetchOnMount: "always" });
   const taskId = pending.data?.task_id;
   const canQueue = pending.data?.supports_queue === true;
@@ -94,7 +99,25 @@ export default function WorkflowPanelChat({
     }
   }
   const member = useAuthStore((state) => state.user?.id);
-  const editor = ["workflow-panel", ws, member, document.id, agentId].join(":");
+  const [slot, setSlot] = useState(document?.id);
+  const editor = ["workflow-panel", ws, member, slot ?? "new-template", agentId].join(":");
+  // Let ChatInput commit the first send to its original slot. Then carry any
+  // retained text and uploads (including failed sends) to the new document.
+  useLayoutEffect(() => {
+    if (!template || slot || !document?.id || send.isPending) return;
+    const store = useChatStore.getState();
+    const next = ["workflow-panel", ws, member, document.id, agentId].join(":");
+    const keys = new Set([...Object.keys(store.inputDrafts), ...Object.keys(store.inputDraftAttachments)]);
+    for (const key of keys) {
+      if (!key.startsWith(editor + ":")) continue;
+      const to = next + key.slice(editor.length);
+      if (store.inputDrafts[key]) store.setInputDraft(to, store.inputDrafts[key]);
+      const files = store.inputDraftAttachments[key];
+      if (files?.length) store.setInputDraftAttachments(to, files);
+      store.clearInputDraft(key);
+    }
+    setSlot(document.id);
+  }, [agentId, document?.id, editor, member, send.isPending, slot, template, ws]);
   const draft = editor + ":" + (targetKey ?? "whole");
   const currentDraft = useRef(draft);
   useLayoutEffect(() => {
@@ -102,28 +125,37 @@ export default function WorkflowPanelChat({
   }, [draft]);
   // A cancelled turn carries its original visible target. If the selection has
   // changed, restore the full text in the workflow slot, never under a new step.
-  const prefix = target ? `[${target}]\n` : "";
+  const focus = template && targetKey && target
+    ? [target, targetKey].map(value => value.replace(/[\r\n[\]]/g, " ")).join(" · ")
+    : target;
+  const prefix = focus ? `[${focus}]\n` : "";
   const restore = restoreDraftRequest?.sessionId === session && visible ? restoreDraftRequest : null;
   const differentTarget = !!restore && !!prefix && !restore.content.startsWith(prefix);
   useEffect(() => {
     if (differentTarget) clearTarget();
   }, [differentTarget, clearTarget]);
+  const title = template ? t(($) => $.panel.templateTitle) : t(($) => $.panel.title);
+  const published = template && !localEdits && document?.published && document.activeRevision && matchesAppliedPlan(document);
+  const emptyTemplate = template && !document?.graph.nodes.length && !target;
   return (
     <section
       data-testid="workflow-panel-chat"
-      aria-label={t(($) => $.panel.title)}
+      aria-label={title}
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden @container"
     >
       <header className="shrink-0 space-y-1 border-b border-surface-border px-4 py-3">
         <h3 className="flex items-center gap-2 text-body-sm font-semibold">
           <span aria-hidden="true">🦄</span>
-          {t(($) => $.panel.title)}
-          <span className="ml-auto text-caption font-normal text-muted-foreground">{`v${document.activeRevision}`}</span>
+          {title}
+          <span className="ml-auto text-caption font-normal text-muted-foreground">
+            {published ? `${t(($) => $.editor.published)} · v${document.activeRevision}`
+              : template ? t(($) => $.editor.draft) : `v${document?.activeRevision}`}
+          </span>
         </h3>
-        <p className="text-caption text-muted-foreground">{t(($) => $.panel.scope)}</p>
+        <p className="text-caption text-muted-foreground">{template ? t(($) => $.panel.templateScope) : t(($) => $.panel.scope)}</p>
         {localEdits && (
           <p role="status" className="text-caption text-warning">
-            {t(($) => $.panel.draft)}
+            {template ? t(($) => $.panel.templateSave) : t(($) => $.panel.draft)}
           </p>
         )}
       </header>
@@ -156,13 +188,13 @@ export default function WorkflowPanelChat({
             quickActionsDisabled={!!taskId || send.isPending}
             quickActionsPendingMessageId={null}
             onQuickAction={(choice, decisionId) =>
-              submit({ content: decisionId ? choice.label : choice.prompt, decisionId })
+              submit({ content: decisionId ? choice.label : (template ? prefix : "") + choice.prompt, decisionId })
             }
           >
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-auto break-words px-5 text-center">
               <MousePointerClick aria-hidden="true" className="size-5 shrink-0 text-brand" />
-              <p className="line-clamp-2 max-w-full text-body-sm font-medium">{target ?? t(($) => $.panel.select)}</p>
-              <p className="text-caption text-muted-foreground">{t(($) => $.panel.example)}</p>
+              <p className="line-clamp-2 max-w-full text-body-sm font-medium">{target ?? (emptyTemplate ? t(($) => $.panel.templateStart) : t(($) => $.panel.select))}</p>
+              <p className="text-caption text-muted-foreground">{emptyTemplate ? t(($) => $.panel.templateExample) : t(($) => $.panel.example)}</p>
             </div>
           </ChatWindowMessages>
           {send.isError && (

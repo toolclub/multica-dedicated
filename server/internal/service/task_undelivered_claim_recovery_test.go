@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -276,11 +277,9 @@ func TestUndeliveredDispatchedTasks_RuntimeLiveness(t *testing.T) {
 	}
 }
 
-// A claim generation returned to the queue starts a fresh delivery window, and
-// a dispatch written without first_dispatched_at (an older server's claim during
-// a rolling deploy) keeps the pre-column behavior instead of inheriting a
-// previous generation's time.
-func TestFirstDispatchedAt_ResetOnRequeueAndOldClaim(t *testing.T) {
+// Rebuilding the same undelivered payload is not a new attempt. Recovery
+// must still support rows dispatched by a pre-column server.
+func TestFirstDispatchedAt_BoundedRequeueAndOldClaim(t *testing.T) {
 	ctx := context.Background()
 	pool := newTaskClaimRacePool(t)
 	svc := NewTaskService(db.New(pool), pool, nil, events.New())
@@ -289,26 +288,33 @@ func TestFirstDispatchedAt_ResetOnRequeueAndOldClaim(t *testing.T) {
 	ids := []pgtype.UUID{util.MustParseUUID(rt1), util.MustParseUUID(rt2)}
 	dispatched := dispatchAllBatchFixtureTasks(t, ctx, svc, ids)
 	task := dispatched[0]
-
-	if _, err := pool.Exec(ctx, `UPDATE agent_task_queue SET first_dispatched_at = now() - make_interval(secs => $2) WHERE id = $1`,
-		task.ID, (DispatchDeliveryWindow + time.Minute).Seconds()); err != nil {
-		t.Fatalf("age first dispatch: %v", err)
-	}
-	task, err := svc.Queries.GetAgentTask(ctx, task.ID)
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
 	requeued, err := svc.RequeueTaskAfterClaimFailure(ctx, task)
-	if err != nil {
-		t.Fatalf("requeue: %v", err)
+	if err != nil || requeued.Status != "queued" || requeued.DispatchedAt.Valid ||
+		!requeued.FirstDispatchedAt.Time.Equal(task.FirstDispatchedAt.Time) {
+		t.Fatalf("lost delivery window on requeue: %v, %v", requeued.FirstDispatchedAt, err)
 	}
-	if requeued.FirstDispatchedAt.Valid {
-		t.Fatalf("requeued task kept first_dispatched_at %v", requeued.FirstDispatchedAt.Time)
+	next, _, err := svc.ClaimTasksForRuntimes(ctx, ids, 5)
+	if err != nil || len(next) != 1 || next[0].ID != task.ID ||
+		!next[0].FirstDispatchedAt.Time.Equal(task.FirstDispatchedAt.Time) || next[0].Attempt != task.Attempt {
+		t.Fatalf("claim reset delivery window or changed attempt: %v, %v", taskIDStrings(next), err)
+	}
+	if _, err = svc.RequeueTaskAfterClaimFailure(ctx, task); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("stale generation affected a newer claim: %v", err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE agent_task_queue SET first_dispatched_at=now()-make_interval(secs => $2) WHERE id=$1", task.ID, (DispatchDeliveryWindow + time.Minute).Seconds()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.RequeueTaskAfterClaimFailure(ctx, next[0]); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("expired delivery loop was not stopped: %v", err)
+	}
+	expired, err := svc.Queries.GetAgentTask(ctx, task.ID)
+	if err != nil || expired.Status != "dispatched" || !expired.FirstDispatchedAt.Valid {
+		t.Fatalf("expired claim unavailable to sweeper: %s %v", expired.Status, err)
 	}
 
 	// The claim statement an older server runs: it never writes the column.
 	if _, err := pool.Exec(ctx, `UPDATE agent_task_queue
-		SET status = 'dispatched', dispatched_at = now() - interval '2 minutes',
+		SET status = 'dispatched', first_dispatched_at = NULL, dispatched_at = now() - interval '2 minutes',
 		    prepare_lease_expires_at = now() - interval '1 minute'
 		WHERE id = $1`, task.ID); err != nil {
 		t.Fatalf("old-server claim: %v", err)

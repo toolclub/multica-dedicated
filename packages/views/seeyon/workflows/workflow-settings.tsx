@@ -102,6 +102,7 @@ export function WorkflowSettings({
   });
   const hasPublished = view === "templates" && !!config?.enabled && templates.some(row => row.published && row.activeRevision);
   const mika = useRequirementMikaAccess(wsId, hasPublished);
+  const [createdId, setCreatedId] = useState<string>();
   const editing =
     editId === "new" ? "new" : templates.find((row) => row.id === editId);
   const setEditing = (item: WorkflowDocument | "new" | null) =>
@@ -387,7 +388,7 @@ export function WorkflowSettings({
       )}
       {editing && (
         <WorkflowDialog
-          key={editing === "new" ? "new" : editing.id}
+          key={editing === "new" || editing.id === createdId ? "new" : editing.id}
           wsId={wsId}
           template
           document={editing === "new" ? undefined : editing}
@@ -399,6 +400,15 @@ export function WorkflowSettings({
           onRevisionChange={(value) =>
             nav.push(href("templates", editId ?? undefined, undefined, value))
           }
+          onTemplateCreated={(draft) => {
+            // Replace the placeholder route without losing the first message or
+            // its attachments while creation and delivery are in flight.
+            qc.setQueryData(workflowTemplatesOptions(wsId).queryKey, (rows = []) =>
+              rows.some(row => row.id === draft.id) ? rows : [draft, ...rows],
+            );
+            setCreatedId(draft.id);
+            nav.replace(href("templates", draft.id));
+          }}
           onClose={() => setEditing(null)}
           onSaved={() =>
             void qc.invalidateQueries({ queryKey: workflowKeys.all(wsId) })

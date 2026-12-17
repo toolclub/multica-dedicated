@@ -114,9 +114,7 @@ func Register(r chi.Router, q *db.Queries, tx Beginner, publish ReferenceChangeP
 						r.Post("/"+op, a.Document)
 					}
 					r.Get("/revisions", a.Document)
-					if kind == "references" {
-						r.Get("/panel-chat", a.PanelChat)
-					}
+					r.Get("/panel-chat", a.PanelChat)
 				})
 			})
 		}
@@ -225,11 +223,18 @@ func (a *API) allowed(ctx context.Context, q *db.Queries, r *http.Request, d db.
 			return false
 		}
 		if d.Kind == "template" {
-			// Mika acts for the member who owns this template, including across chat turns.
+			// Ordinary chats operate on the member's own templates. A template
+			// panel delegates the member's edit of the selected shared draft.
 			switch {
 			case r.Method == http.MethodGet, r.Method == http.MethodPatch, r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/publish"):
 				creator, err := mikaCreator(ctx, q, r, d.WorkspaceID)
-				return err == nil && creator.UserID == d.OwnerID
+				if err != nil {
+					return false
+				}
+				if creator.PanelTemplateID.Valid {
+					return creator.PanelTemplateID == d.ID && !d.DeletedAt.Valid
+				}
+				return creator.UserID == d.OwnerID
 			}
 			return false
 		}
@@ -377,6 +382,10 @@ func (a *API) Documents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		user = creator.UserID
+		if creator.PanelTemplateID.Valid {
+			a.servePanelTemplate(w, r, ws, creator.PanelTemplateID)
+			return
+		}
 	}
 	if k == "reference" && b.Chat != "" && a.servePanelReference(w, r, uid(b.Chat), user, false) {
 		return
@@ -527,7 +536,13 @@ func (a *API) Documents(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, e)
 		return
 	}
-	d, e := q.SeeyonCreateWorkflow(ctx, db.SeeyonCreateWorkflowParams{WorkspaceID: ws, Kind: k, OwnerID: user, Name: b.Name, Graph: raw, ChatSessionID: uid(b.Chat), IssueID: uid(b.Issue), SourceTemplateID: uid(b.TemplateID), SourceTemplateRevision: sourceRevision, ProjectID: project, ProjectLocked: locked, ProjectRequired: k == "reference"})
+	var d db.SeeyonWorkflowDocument
+	var e error
+	if k == "template" && !machine(r) && b.TemplateID == "" && uid(b.PanelDraftKey).Valid {
+		d, e = ensurePanelTemplate(ctx, q, ws, user, b.PanelDraftKey, b.Name, raw)
+	} else {
+		d, e = q.SeeyonCreateWorkflow(ctx, db.SeeyonCreateWorkflowParams{WorkspaceID: ws, Kind: k, OwnerID: user, Name: b.Name, Graph: raw, ChatSessionID: uid(b.Chat), IssueID: uid(b.Issue), SourceTemplateID: uid(b.TemplateID), SourceTemplateRevision: sourceRevision, ProjectID: project, ProjectLocked: locked, ProjectRequired: k == "reference"})
+	}
 	if e != nil {
 		WriteError(w, e)
 		return
@@ -805,6 +820,22 @@ func (a *API) Document(w http.ResponseWriter, r *http.Request) {
 					WriteError(w, err)
 					return
 				}
+			} else if d.Kind == "template" && machine(r) {
+				current, err := DecodeGraph(d.Graph)
+				if err != nil {
+					WriteError(w, err)
+					return
+				}
+				// References copied into a template must not import instance
+				// tasks. Keep only links already saved on the same template node.
+				links := make(map[string]string, len(current.Nodes))
+				for _, node := range current.Nodes {
+					links[node.ID] = node.IssueID
+				}
+				for i, node := range b.Graph.Nodes {
+					b.Graph.Nodes[i].IssueID = links[node.ID]
+				}
+				*b.Graph = LayoutIfOverlapping(*b.Graph)
 			}
 			d.Graph, _ = json.Marshal(b.Graph)
 		}

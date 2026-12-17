@@ -38,6 +38,7 @@ var Catalog = []Migration{
 
 func ConcurrentUpIndexes() map[string]string {
 	out := map[string]string{
+		"seeyon_104_memory_channel_task_index":           "idx_seeyon_channel_message_task",
 		"seeyon_095_cold_auto_experience_index":          "seeyon_cold_auto_experience_idx",
 		"seeyon_081_memory_upload_owner":                 "seeyon_memory_upload_owner_idx",
 		"seeyon_082_memory_upload_ready":                 "seeyon_memory_upload_ready_idx",

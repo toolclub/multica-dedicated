@@ -1,7 +1,7 @@
 "use client";
 import { prefersReducedMotion } from "@multica/core/appearance";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
-import { lazy, Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
   Background,
@@ -47,6 +47,7 @@ import {
   findWorkflowMika,
   layoutGraph,
   validateGraph,
+  type TemplatePanelOptions,
   type WorkflowDocument,
   type WorkflowProblem,
   type WorkflowGraph,
@@ -162,10 +163,10 @@ const nodeTypes = { workflow: memo(ReferenceNode, (previous, next) =>
 ) };
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-background px-2 text-body-sm focus:outline-none focus:ring-2 focus:ring-ring";
-const overviewOptions = (count: number) => ({
+const overviewOptions = (count: number, template = false) => ({
   padding: 0.15,
   maxZoom: 1,
-  ...(count <= 2 ? { minZoom: 0.7 } : {}),
+  ...(count <= 2 && !template ? { minZoom: 0.7 } : {}),
 });
 export type WorkflowFocus = { nodeId?: string; edgeId?: string };
 
@@ -191,6 +192,7 @@ export function WorkflowCanvas({
   initialFocus,
   onEdit,
   panel,
+  templatePanel,
   localEdits = false,
 }: {
   wsId: string;
@@ -214,6 +216,7 @@ export function WorkflowCanvas({
   initialFocus?: WorkflowFocus;
   onEdit?: (focus: WorkflowFocus) => void;
   panel?: WorkflowDocument;
+  templatePanel?: TemplatePanelOptions;
   localEdits?: boolean;
 }) {
   const c = useWorkflowCopy();
@@ -230,12 +233,13 @@ export function WorkflowCanvas({
     userId,
     role: members.find((m) => m.user_id === userId)?.role ?? null,
   };
-  const mika = (panel || onEdit) && userId && agentQuery.isSuccess && memberQuery.isSuccess
+  const hasPanel = !!(templatePanel || panel);
+  const mika = (hasPanel || onEdit) && userId && agentQuery.isSuccess && memberQuery.isSuccess
     ? findWorkflowMika(agents, context) : undefined;
   // When Mika becomes available, offer the tab without replacing an open manual editor.
   const [showChat, setShowChat] = useState(() =>
     !localEdits && (!!mika || agentQuery.isPending || memberQuery.isPending));
-  const chatActive = !!panel && !!mika && showChat;
+  const chatActive = hasPanel && !!mika && showChat;
   const executionNodes = useMemo(() => new Map(execution?.nodes.map((item) => [item.nodeId,item])), [execution?.nodes]);
   const actionCards = useRef(new Map<string, HTMLDivElement>());
   const { decisionsFor, draftProps } = useDecisionCards(wsId, referenceId, execution);
@@ -282,14 +286,16 @@ export function WorkflowCanvas({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const flow = useRef<ReactFlowInstance<CanvasNode> | null>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  const templateMode = !!templatePanel;
   const previousViewport = useRef<ReturnType<ReactFlowInstance["getViewport"]> | undefined>(undefined);
   const wasExpanded = useRef(expanded);
   const expandButton = useRef<HTMLButtonElement>(null);
   const graphRef = useRef(graph);
   graphRef.current = graph;
-  const fitGraph = () => {
-    void flow.current?.fitView(overviewOptions(graphRef.current.nodes.length));
-  };
+  const fitGraph = useCallback(() => {
+    void flow.current?.fitView(overviewOptions(graphRef.current.nodes.length, templateMode));
+  }, [templateMode]);
   useLayoutEffect(() => {
     if (wasExpanded.current === expanded) return;
     wasExpanded.current = expanded;
@@ -306,7 +312,7 @@ export function WorkflowCanvas({
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [expanded]);
+  }, [expanded, fitGraph]);
   const locateNode = (id: string) => {
     selectExecutionNode(id);
     const target = graphRef.current.nodes.find(item => item.id === id);
@@ -314,11 +320,25 @@ export function WorkflowCanvas({
   };
   const nodeIds = graph.nodes.map((node) => node.id).join(",");
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      void flow.current?.fitView(overviewOptions(graphRef.current.nodes.length));
-    });
+    const frame = requestAnimationFrame(fitGraph);
     return () => cancelAnimationFrame(frame);
-  }, [nodeIds]);
+  }, [nodeIds, fitGraph]);
+  // The template editor switches from a split view to stacked panes on
+  // narrow screens. React Flow retains its old pan offset across resizes.
+  useEffect(() => {
+    const pane = canvas.current;
+    if (!templateMode || !pane || typeof ResizeObserver === "undefined") return;
+    let width = pane.clientWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (!pane.clientWidth || pane.clientWidth === width) return;
+      width = pane.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fitGraph);
+    });
+    observer.observe(pane);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [templateMode, fitGraph]);
   // Start the inline map near the first actionable step. Never recenter
   // during polling, editing, or a user-initiated zoom.
   const firstStep = currentSteps[0]?.id;
@@ -402,11 +422,11 @@ export function WorkflowCanvas({
   })), [graph.edges, selectedEdge, c.feedback]);
   const node = graph.nodes.find((n) => n.id === selected);
   const edge = graph.edges.find((e) => e.id === selectedEdge);
-  const applied = panel?.activeGraph;
+  const applied = templatePanel ? graph : panel?.activeGraph;
   const appliedNode = applied?.nodes.find(n => n.id === selected);
   const appliedEdge = applied?.edges.find(e => e.id === selectedEdge);
-  const target = appliedNode?.title || (appliedEdge ?
-    [appliedEdge.source, appliedEdge.target].map(id => applied?.nodes.find(n => n.id === id)?.title).join(" → ") : undefined);
+  const target = (appliedNode ? appliedNode.title || c.node : undefined) || (appliedEdge ?
+    [appliedEdge.source, appliedEdge.target].map(id => applied?.nodes.find(n => n.id === id)?.title || c.node).join(" → ") : undefined);
   const patchNode = (patch: Partial<WorkflowNode>, textField?:string) =>
     update({
       ...graph,
@@ -464,7 +484,7 @@ export function WorkflowCanvas({
     setSelectedEdge(undefined);
   };
   return (
-    <div className={cn("@container/workflow flex min-h-0 flex-1 flex-col", panel && "max-md:flex-none")}>
+    <div className={cn("@container/workflow flex min-h-0 flex-1 flex-col", hasPanel && "max-md:flex-none")}>
         {execution && decisions[0] && <JoinSummary execution={execution} graph={graph} nodeId={decisions[0].id}/>}
         {currentSteps.length > 0 && <div data-testid="workflow-current-steps" className="flex min-w-0 flex-wrap items-center gap-1 border-t border-surface-border px-3 py-1.5">
           <span className="text-caption font-medium">{t($ => $.progress.currentSteps)}</span>
@@ -568,7 +588,7 @@ export function WorkflowCanvas({
           {mika ? <><MessageSquare className="size-4" aria-hidden="true" />{t($ => $.panel.edit)}</> :
             <><Pencil className="size-4" aria-hidden="true" />{t($ => $.panel.manual)}</>}
         </Button>}
-        {panel && mika && <div className="inline-flex rounded-md bg-muted p-0.5" role="group" aria-label={t($=>$.panel.mode)}>
+        {hasPanel && mika && <div className="inline-flex rounded-md bg-muted p-0.5" role="group" aria-label={t($=>$.panel.mode)}>
           <Button type="button" size="xs" variant={showChat ? "outline" : "ghost"} aria-pressed={showChat} onClick={() => setShowChat(true)}>
             <MessageSquare aria-hidden="true" className="size-3.5"/>{t($=>$.panel.agent)}
           </Button>
@@ -584,9 +604,10 @@ export function WorkflowCanvas({
           </Button>
         )}
       </div>
-      <div className={cn("flex min-h-0 flex-col md:flex-row", panel && "max-md:flex-none", progressView ? expanded ? "h-[80svh] min-h-96" : "h-[clamp(14rem,38svh,26rem)]" : "flex-1")}>
+      <div className={cn("flex min-h-0 flex-col md:flex-row", hasPanel && "max-md:flex-none", progressView ? expanded ? "h-[80svh] min-h-96" : "h-[clamp(14rem,38svh,26rem)]" : "flex-1")}>
         <div
           className="relative min-h-56 flex-1 bg-background"
+          ref={canvas}
           data-testid="workflow-canvas" role="region" aria-label={t($ => $.progress.graph)} tabIndex={0}
           aria-description={t($ => $.progress.graphKeys)}
           onKeyDown={event => {
@@ -644,8 +665,8 @@ export function WorkflowCanvas({
             }}
             onConnect={({ source, target }) => connect(source, target)}
             fitView
-            fitViewOptions={overviewOptions(graph.nodes.length)}
-            minZoom={progressView ? 0.02 : 0.2}
+            fitViewOptions={overviewOptions(graph.nodes.length, templateMode)}
+            minZoom={progressView || templateMode ? 0.02 : 0.2}
             maxZoom={2}
             colorMode={resolvedTheme === "dark" ? "dark" : "light"}
           >
@@ -655,14 +676,17 @@ export function WorkflowCanvas({
           {!graph.nodes.length && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="rounded-xl border border-dashed bg-surface/90 px-8 py-6 text-body-sm text-muted-foreground">
-                {c.emptyCanvas}
+                {templatePanel ? (chatActive ? t($ => $.panel.templateEmpty) : c.add) : c.emptyCanvas}
               </div>
             </div>
           )}
         </div>
-        {panel && mika && <aside hidden={!showChat} className="h-[58svh] min-h-0 w-full shrink-0 overflow-hidden border-t border-surface-border bg-background md:h-auto md:w-[clamp(21rem,33vw,30rem)] md:border-l md:border-t-0">
+        {hasPanel && mika && <aside hidden={!showChat} className={cn(
+          "min-h-0 w-full shrink-0 overflow-hidden border-t border-surface-border bg-background md:h-auto md:w-[clamp(21rem,33vw,30rem)] md:border-l md:border-t-0",
+          templateMode ? "h-[clamp(18rem,36svh,30rem)]" : "h-[58svh]",
+        )}>
           <Suspense fallback={<p className="p-3 text-caption">{c.loading}</p>}>
-          <WorkflowPanelChat key={panel.id + ":" + mika.id} agentId={mika.id} document={panel} target={target}
+          <WorkflowPanelChat key={templatePanel ? mika.id : panel?.id + ":" + mika.id} agentId={mika.id} document={panel} template={templatePanel} target={target}
             targetKey={appliedNode ? "node:" + appliedNode.id : appliedEdge ? "edge:" + appliedEdge.id : undefined}
             active={showChat} localEdits={localEdits}
             clearTarget={() => { setSelected(undefined); setSelectedEdge(undefined); }} />
