@@ -87,6 +87,76 @@ func TestLDAPCancelAcknowledgementDurableAcrossOutageAndRestart(t *testing.T) {
 	}
 }
 
+func TestLDAPCancelReplayPreservesPendingCleanupCheck(t *testing.T) {
+	defer noSleepRetry(t)()
+	var online atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !online.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if body["process_cleanup_confirmed"] != false || body["process_cleanup_check"] != true || body["failure_reason"] != "cleanup_unconfirmed" {
+			t.Errorf("replay lost the outstanding cleanup check: %v", body)
+		}
+	}))
+	defer srv.Close()
+	d := recoveryTestDaemon(t, srv.URL)
+	ack := taskCancelAcknowledgement(TaskResult{
+		Status: "blocked", FailureReason: "cleanup_unconfirmed", ProcessCleanupCheck: true,
+	}, nil, "pi")
+	if err := d.reportTaskCancelled(t.Context(), "task-check", ack); err == nil {
+		t.Fatal("outage unexpectedly accepted receipt")
+	}
+	online.Store(true)
+	restarted := New(d.cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if pending, delivered := restarted.replayPendingTerminalReports(t.Context()); pending != 0 || delivered != 1 {
+		t.Fatalf("restart replay = %d/%d", pending, delivered)
+	}
+}
+
+func TestLDAPProcessCleanupReplayKeepsDispatchIdentity(t *testing.T) {
+	task := cleanupTask("task-cleanup")
+	task.DispatchedAt, task.ExecutionEpoch = "2026-12-17T12:00:00Z", "epoch-cleanup"
+	task.ExecutionControlToken = "mlc_do_not_persist"
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer cleanup-daemon" || r.Header.Get("X-Multica-Receipt-Runtime") != task.RuntimeID ||
+			r.Header.Get("X-Multica-Receipt-Dispatch") != task.DispatchedAt || r.Header.Get("X-Multica-Receipt-Epoch") != task.ExecutionEpoch {
+			t.Error("missing daemon identity or wrong dispatch after restart")
+		}
+		_, _ = w.Write([]byte(`{"confirmed":true}`))
+	}))
+	defer srv.Close()
+	first := recoveryTestDaemon(t, srv.URL)
+	ctx, cancel := context.WithCancel(t.Context())
+	first.processCleanups.exited = (&fakeExitCheck{}).check
+	first.processCleanups.start(ctx)
+	first.processCleanups.arm(task, evidenceWith(residualProcess), slog.Default())
+	cancel()
+	waitWatchEnded(t, first.processCleanups, task.ID)
+	data, err := os.ReadFile(filepath.Join(first.processCleanups.dir, processCleanupFileName(task.ID)))
+	if err != nil || strings.Contains(string(data), "mlc_") {
+		t.Fatal("cleanup check not persisted safely")
+	}
+
+	restarted := New(first.cfg, first.logger)
+	restarted.client.SetToken("cleanup-daemon")
+	restarted.client.executionControls.Store(task.ID, executionControl{Token: "mlc_other_delivery"})
+	exits := &fakeExitCheck{}
+	exits.exited.Store(true)
+	restarted.processCleanups.exited = exits.check
+	restarted.processCleanups.start(t.Context())
+	waitWatchEnded(t, restarted.processCleanups, task.ID)
+	if calls.Load() != 1 {
+		t.Fatalf("cleanup reports = %d", calls.Load())
+	}
+}
+
 func TestLDAPLeaseStopReasonPreservesDeliveryError(t *testing.T) {
 	for _, tc := range []struct {
 		reason leaseStopReason

@@ -89,6 +89,18 @@
     "create_will_start": "생성 후 {{name}}이(가) 바로 작업을 시작합니다.",
     "create_will_start_squad": "생성 후 {{name}}의 리더가 내용을 평가한 뒤 작업 배분을 시작합니다.",
     "create_parked": "할당됨 — 백로그에서는 작업을 시작하지 않습니다.",
+    "title_assign_parked": "이슈가 {{status}} 상태입니다",
+    "assign_parked_single": "이 이슈를 {{name}}에게 할당합니다. {{status}} 상태에서는 에이전트가 자동으로 시작하지 않습니다.",
+    "keep_parked": "{{status}} 상태로 할당",
+    "move_todo_and_start": "할 일로 이동 후 시작",
+    "title_assign_batch_parked": "선택한 이슈가 보류 상태입니다",
+    "assign_batch_all_parked": "선택한 {{count}}개 이슈가 모두 보류 상태입니다. {{name}}에게 할당해도 자동으로 시작되지 않습니다.",
+    "keep_batch_parked": "보류 상태로 할당",
+    "assign_batch_mixed": "{{count}}개 이슈를 {{name}}에게 할당합니다. 이 중 {{parkedCount}}개는 보류 상태라 자동으로 시작되지 않습니다.",
+    "promote_batch_parked_checkbox": "보류 중인 {{parkedCount}}개 이슈도 할 일로 이동 후 시작",
+    "confirm_assign_and_move": "할당 및 할 일로 이동",
+    "create_parked_status": "{{name}}에게 할당했지만 {{status}} 상태는 보류 중이라 자동 시작되지 않습니다.",
+    "switch_to_todo": "할 일로 변경",
     "variable_missing": "이 에이전트에는 설정하지 않은 개인 변수가 필요합니다: {{names}}. 할당은 저장되지만 '설정 → 내 변수'에서 설정하기 전까지 실행되지 않습니다.",
     "variable_conflict": "다음 변수 이름이 에이전트 자체 환경 변수와 충돌합니다: {{names}}. 실행하려면 소유자가 정의를 이름 변경하거나 제거해야 합니다."
   },
@@ -269,7 +281,11 @@
       "sub_issue_of": "{{identifier}}의 하위 태스크",
       "error_missing_variables": "이 스마트 에이전트에는 내 변수가 필요합니다: {{variables}}. 설정 → 내 변수에서 설정한 뒤 다시 시도하세요.",
       "error_variable_conflict": "참조한 변수 이름이 스마트 에이전트 자체 환경과 충돌합니다: {{variables}}. 하나를 바꾼 뒤 다시 시도하세요."
-    }
+    },
+    "submit_parked": "생성 후 보류",
+    "toast_created_parked": "이슈를 생성했습니다 ({{status}}에서 대기 중)",
+    "toast_move_todo_and_start": "할 일로 이동 후 시작",
+    "toast_created_suppressed": "이슈를 생성했습니다 (실행 안 함)"
   },
   "mark_duplicate": {
     "title": "중복으로 표시",

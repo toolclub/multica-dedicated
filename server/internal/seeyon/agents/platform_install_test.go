@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -18,7 +19,7 @@ func TestPlatformExportInstallAndNativeSkillBindings(t *testing.T) {
 	ctx := context.Background()
 	h.Tasks = &service.TaskService{Queries: h.Queries}
 	source := fx.Agent(t, "Platform capability source", runtime, testutil.Cols{"runtime_mode": "local", "mcp_config": []byte(`{"mcpServers":{"docs":{"url":"https://docs.example/mcp","headers":{"Authorization":"Bearer publisher-secret"}}}}`), "instructions": "Use the assigned capabilities."})
-	skill, err := h.Queries.CreateSkill(ctx, db.CreateSkillParams{WorkspaceID: memoryUUID(actor.WorkspaceID), CreatedBy: memoryUUID(actor.UserID), Name: "source-review", Description: "Review source evidence", Content: "# Review\nCheck source evidence.", Config: []byte(`{}`)})
+	skill, err := h.Queries.CreateSkill(ctx, db.CreateSkillParams{Visibility: "workspace", VisibleTo: []pgtype.UUID{}, WorkspaceID: memoryUUID(actor.WorkspaceID), CreatedBy: memoryUUID(actor.UserID), Name: "source-review", Description: "Review source evidence", Content: "# Review\nCheck source evidence.", Config: []byte(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestPlatformSkillPackageRequiresCorrespondingFiles(t *testing.T) {
 func TestPlatformInstallPreservesSameNameSkillsAndRollsBackFailedRegistration(t *testing.T) {
 	h, fx, actor, runtime, daemon := hostFixture(t)
 	ctx := context.Background()
-	existing, err := h.Queries.CreateSkill(ctx, db.CreateSkillParams{WorkspaceID: memoryUUID(actor.WorkspaceID), CreatedBy: memoryUUID(actor.UserID), Name: "Useful review", Description: "Personal review", Content: "My own review procedure.", Config: []byte(`{}`)})
+	existing, err := h.Queries.CreateSkill(ctx, db.CreateSkillParams{Visibility: "workspace", VisibleTo: []pgtype.UUID{}, WorkspaceID: memoryUUID(actor.WorkspaceID), CreatedBy: memoryUUID(actor.UserID), Name: "Useful review", Description: "Personal review", Content: "My own review procedure.", Config: []byte(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,5 +141,36 @@ func TestPlatformInstallPreservesSameNameSkillsAndRollsBackFailedRegistration(t 
 	original, err := h.Queries.GetSkill(ctx, existing.ID)
 	if err != nil || original.Content != existing.Content {
 		t.Fatal("overwrote unrelated skill")
+	}
+}
+
+func TestRestrictedSkillsRunWithoutEnteringPlatformExport(t *testing.T) {
+	h, fx, actor, runtime, _ := hostFixture(t)
+	ctx := t.Context()
+	h.Tasks = &service.TaskService{Queries: h.Queries}
+	id := fx.Agent(t, "Export restricted skills", runtime, testutil.Cols{"runtime_mode": "local"})
+	skill, err := h.Queries.CreateSkill(ctx, db.CreateSkillParams{
+		WorkspaceID: memoryUUID(actor.WorkspaceID), CreatedBy: memoryUUID(actor.UserID),
+		Name: "limited-checks", Content: "Restricted instructions", Description: "Review hints",
+		Visibility: "members", VisibleTo: []pgtype.UUID{}, Config: []byte(`{}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.Cleanup(t, `DELETE FROM skill WHERE id=$1`, skill.ID)
+	fx.Cleanup(t, `DELETE FROM agent_skill WHERE skill_id=$1`, skill.ID)
+	if err = h.Queries.AddAgentSkill(ctx, db.AddAgentSkillParams{AgentID: memoryUUID(id), SkillID: skill.ID}); err != nil {
+		t.Fatal(err)
+	}
+	running, err := h.Tasks.LoadAgentSkills(ctx, memoryUUID(id))
+	if err != nil || len(running) != 1 || running[0].Content != skill.Content {
+		t.Fatalf("bound skill not available to runtime: %v", err)
+	}
+	exported, err := h.AuthorizeSelection(httptest.NewRequest("POST", "/", nil), actor, Selection{WorkspaceID: actor.WorkspaceID, RuntimeID: runtime, SourceID: id, PersonalSkills: true}, "export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(exported.PlatformFiles) != 0 || len(exported.Blueprint.Skills) != 0 || strings.Contains(exported.Blueprint.Instructions, skill.Name) {
+		t.Fatal("restricted skill included in export")
 	}
 }

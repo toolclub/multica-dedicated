@@ -33,6 +33,7 @@ vi.mock("@multica/core/auth", () => ({
 
 vi.mock("@multica/core/agents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/agents")>()),
+  agentTaskSnapshotOptions: () => ({ queryKey: ["agent-tasks"] }),
   isAgentRuntimeBound: () => true,
   useAgentPresenceDetail: () => ({ availability: "offline", workload: null }),
 }));

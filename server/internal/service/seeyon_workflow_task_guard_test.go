@@ -87,7 +87,7 @@ func TestSeeyonWorkflowOldTerminalCallbacksDoNotChangeNewRound(t *testing.T) {
 
 	// Final delivery treats a stale queued run as a terminal refusal, instead
 	// of sending it around the infrastructure requeue loop indefinitely.
-	_, err = f.svc.TaskSvc.FinalizeTaskClaim(ctx, task, db.CreateTaskTokenParams{}, nil, false, nil, nil)
+	_, err = f.svc.TaskSvc.FinalizeTaskClaim(ctx, task, db.CreateTaskTokenParams{}, CommentDeliveryReceipt{}, false, nil, nil)
 	var delivery *ClaimDeliveryAuthzError
 	if !errors.As(err, &delivery) || delivery.Reason != "workflow_stale_round" {
 		t.Fatalf("claim refusal: %v", err)

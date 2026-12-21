@@ -51,6 +51,7 @@ vi.mock("@multica/core/chat/queries", () => ({
   chatMessagesPageOptions: () => ({ queryKey: ["messages"], getNextPageParam: () => undefined }),
   pendingChatTaskOptions: () => ({ queryKey: ["pending-task"] }),
   pendingChatTasksOptions: () => ({ queryKey: ["pending-tasks"] }),
+  usePendingChatTurnPolling: () => undefined,
   chatQuickActionsPendingOptions: () => ({ queryKey: ["qa-pending"] }),
   chatKeys: { all: () => ["chat"] },
   isTaskMessageTaskId: () => false,

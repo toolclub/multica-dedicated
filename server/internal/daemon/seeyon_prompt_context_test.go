@@ -63,7 +63,7 @@ func TestPromptAndBriefBudget(t *testing.T) {
 					t.Fatal("cold fallback lost context")
 				}
 			}
-			ctx := execenv.TaskContextForEnv{IssueID: task.IssueID, ChatSessionID: task.ChatSessionID, AgentName: "Reviewer", ChatChannelType: task.ChatChannelType, IsSquadLeader: task.IsLeaderTask, PriorSessionResumed: tc.warm, SeeyonManagedRole: task.managedWorkflowRole()}
+			ctx := execenv.TaskContextForEnv{IssueID: task.IssueID, ChatSessionID: task.ChatSessionID, AgentName: "Reviewer", ChatChannelType: task.ChatChannelType, IsSquadLeader: task.IsLeaderTask, PriorSessionResumed: tc.warm, SeeyonManagedRole: task.managedWorkflowRole(), AgentQuestionsEnabled: true, ParkedStatusKeys: &[]string{"backlog"}}
 			if task.Agent != nil {
 				ctx.AgentSkills = convertSkillsForEnv(task.Agent.Skills)
 			}
@@ -487,6 +487,33 @@ func TestExplicitSkillsRespectCommentOverflow(t *testing.T) {
 		if strings.Contains(text, huge) || !strings.Contains(text, "comments.json") || !strings.Contains(text, "trigger-comment.md") {
 			t.Fatalf("unexpected overflow in %d-byte invocation", len(text))
 		}
+	}
+}
+
+func TestClaudeSkillSplitKeepsInlineAndOffloadedRequestsSeparate(t *testing.T) {
+	const ask = "[/review](slash://skill/one)核对边界"
+	long := strings.Repeat("detail", 2048) + " [/review](slash://skill/one)"
+	for _, tc := range []struct{ name, trigger, earlier, file string }{
+		{"earlier offloaded", ask, long, "comments.json"},
+		{"trigger offloaded", long, ask, "trigger-comment.md"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := issueSkillTask(tc.trigger)
+			task.CoalescedComments = []CoalescedCommentData{{ID: "early", ThreadID: "earlier", AuthorType: "member", Content: tc.earlier}}
+			if err := budgetTaskContext(t.TempDir(), &task, &execenv.TaskContextForEnv{}, "claude", false); err != nil {
+				t.Fatal(err)
+			}
+			fallback, inv := buildRuntimePrompt(task, "claude", issueSkillDirs(t))
+			if inv == nil || strings.Contains(inv.UserMessage, "/review-code") || !strings.Contains(inv.PlatformPrompt, "--parent early") ||
+				!strings.Contains(inv.PlatformPrompt, "[ask 1]") || !strings.Contains(inv.UserMessage, "[ask 1] 核对边界") {
+				t.Fatal("expected one native selection and preserved reply routing")
+			}
+			for _, text := range []string{fallback, inv.PlatformPrompt + inv.UserMessage} {
+				if strings.Count(text, "核对边界") != 1 || strings.Contains(text, "detail") || !strings.Contains(text, tc.file) {
+					t.Errorf("incorrect delivery for %s: %s", tc.name, text)
+				}
+			}
+		})
 	}
 }
 

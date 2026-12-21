@@ -51,12 +51,7 @@ func (s *SkillInvocation) claudeTextBlocks(available map[string]bool) []string {
 	// trailing space; a real ask joins the command with exactly one.
 	command := "/" + s.Skills[0].Name
 	if message := strings.TrimSpace(s.UserMessage); message != "" {
-		// seeyon: a leading selected link was already rewritten to the native command.
-		if message == command || strings.HasPrefix(message, command+" ") || strings.HasPrefix(message, command+"\n") {
-			command = message
-		} else {
-			command += " " + message
-		}
+		command += " " + message
 	}
 	return []string{
 		injectExplicitSkills(s.PlatformPrompt, s.Skills[1:]),

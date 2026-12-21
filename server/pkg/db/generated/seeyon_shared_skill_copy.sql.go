@@ -43,6 +43,7 @@ JOIN agent_skill ask ON ask.skill_id = s.id
 JOIN agent a ON a.id = ask.agent_id
 WHERE s.id = $1
   AND s.workspace_id <> $2
+  AND s.visibility = 'workspace'
   AND a.archived_at IS NULL
   AND (
     a.is_global
@@ -54,7 +55,7 @@ WHERE s.id = $1
     )
   )
 ORDER BY (a.workspace_id = s.workspace_id) DESC, a.is_global DESC, a.created_at ASC, a.id ASC
-LIMIT 1
+LIMIT 1 FOR SHARE OF s
 `
 
 type GetSkillCopyableThroughAgentShareParams struct {

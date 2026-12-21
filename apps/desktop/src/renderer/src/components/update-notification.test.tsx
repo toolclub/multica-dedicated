@@ -1,160 +1,825 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StoreApi, UseBoundStore } from "zustand";
 import { I18nProvider } from "@multica/core/i18n/react";
-import settings from "@multica/views/locales/en/settings.json";
+import { useSessionPromptStore } from "@multica/core/session-prompt";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@multica/ui/components/ui/dialog";
+import { TooltipProvider } from "@multica/ui/components/ui/tooltip";
+import { QUIET_TYPING_WINDOW_MS } from "@multica/views/common/quiet-moment";
+import { RESOURCES } from "@multica/views/locales";
+import type {
+  UpdatePromptState,
+  UpdaterDownloadState,
+} from "../../../shared/updater-types";
 
-import { UpdateNotification } from "./update-notification";
+type MockChatState = { isOpen: boolean; floatingChatEnabled: boolean };
 
-type Listener<T> = (info: T) => void;
-
-const mocks = vi.hoisted(() => ({
-  downloadUpdate: vi.fn(),
-  installUpdate: vi.fn(),
-  openExternal: vi.fn(),
+const chatStore = vi.hoisted(() => ({
+  current: null as unknown as UseBoundStore<StoreApi<MockChatState>>,
 }));
 
-function mount() {
-  return render(
-    <I18nProvider locale="en" resources={{ en: { settings } }}>
-      <UpdateNotification />
-    </I18nProvider>,
+vi.mock("@multica/core/chat", async () => {
+  const { create: createStore } = await import("zustand");
+  const store = createStore<MockChatState>(() => ({
+    isOpen: false,
+    floatingChatEnabled: true,
+  }));
+  chatStore.current = store;
+  return { useChatStore: store };
+});
+
+const mocks = vi.hoisted(() => ({
+  installUpdate: vi.fn(),
+  openExternal: vi.fn(),
+  getDownloadState: vi.fn<() => Promise<UpdaterDownloadState>>(),
+  getPromptState: vi.fn<() => Promise<UpdatePromptState>>(),
+  markPromptShown: vi.fn<(version: string) => Promise<void>>(),
+  dismissPrompt: vi.fn<(version: string) => Promise<void>>(),
+  reducedMotion: false,
+  isCompact: false,
+  quietMomentOverride: null as boolean | null,
+  pathname: "/acme/issues",
+  guest: false,
+}));
+
+vi.mock("@multica/core/appearance", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/appearance")>();
+  return {
+    ...actual,
+    useReducedMotion: () => mocks.reducedMotion,
+  };
+});
+
+vi.mock("@multica/ui/hooks/use-mobile", () => ({
+  useIsCompact: () => mocks.isCompact,
+  useIsMobile: () => mocks.isCompact,
+}));
+
+vi.mock("@multica/core/paths", () => ({
+  useCurrentWorkspace: () => ({ id: "ws-1", slug: "acme" }),
+  useWorkspacePaths: () => ({
+    chat: () => "/acme/chat",
+  }),
+}));
+
+vi.mock("@multica/core/permissions", () => ({
+  useIsGuest: () => mocks.guest,
+}));
+
+vi.mock("@multica/views/navigation", () => ({
+  useNavigation: () => ({ pathname: mocks.pathname }),
+}));
+
+vi.mock("@multica/views/common/quiet-moment", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/views/common/quiet-moment")>();
+  const effectiveQuiet = () =>
+    mocks.quietMomentOverride !== null
+      ? mocks.quietMomentOverride
+      : actual.isQuietMoment();
+  return {
+    ...actual,
+    isQuietMoment: effectiveQuiet,
+    createQuietTypingTracker: (onActivity?: () => void) => {
+      const inner = actual.createQuietTypingTracker(onActivity);
+      return {
+        ...inner,
+        isQuiet: (windowMs?: number) =>
+          effectiveQuiet() && inner.msUntilQuiet(windowMs) === 0,
+      };
+    },
+  };
+});
+
+import {
+  UPDATE_PROMPT_RETRY_MS,
+  UPDATE_PROMPT_SETTLE_MS,
+  UpdatePromptCornerCard,
+  UpdatePromptProvider,
+  UpdateRailEntry,
+} from "./update-notification";
+
+function UpdateFlowTree({
+  locale = "en",
+  extra,
+}: {
+  locale?: "en" | "zh-Hans";
+  extra?: React.ReactNode;
+}) {
+  return (
+    <I18nProvider locale={locale} resources={RESOURCES}>
+      <TooltipProvider>
+        <UpdatePromptProvider>
+          <div data-testid="canvas-whitespace">Canvas whitespace</div>
+          <div data-slot="chat-bar">
+            <button type="button" data-chat-anchor="new">
+              Ask Multica
+            </button>
+          </div>
+          <div data-testid="rail-slot">
+            <UpdateRailEntry />
+          </div>
+          <div data-testid="canvas-slot">
+            <UpdatePromptCornerCard />
+          </div>
+          {extra}
+        </UpdatePromptProvider>
+      </TooltipProvider>
+    </I18nProvider>
   );
 }
 
-describe("UpdateNotification", () => {
-  let available: Listener<{ version: string }>;
-  let downloaded: Listener<{ version: string }>;
+function renderUpdateFlow(locale: "en" | "zh-Hans" = "en", extra?: React.ReactNode) {
+  return render(<UpdateFlowTree locale={locale} extra={extra} />);
+}
+
+async function renderHydratedDeferred() {
+  await act(async () => {
+    renderUpdateFlow();
+  });
+  return screen.getByRole("button", { name: "Update ready" });
+}
+
+type PromptStateListener = (state: UpdatePromptState) => void;
+
+describe("UpdateNotification (two-stage bottom-right -> AppRail)", () => {
+  let promptStateListener: PromptStateListener;
 
   beforeEach(() => {
-    mocks.downloadUpdate.mockReset().mockResolvedValue({ ok: true });
+    vi.useFakeTimers();
     mocks.installUpdate.mockReset().mockResolvedValue(undefined);
     mocks.openExternal.mockReset().mockResolvedValue(undefined);
+    mocks.getDownloadState.mockReset().mockResolvedValue({ status: "idle" });
+    mocks.getPromptState
+      .mockReset()
+      .mockResolvedValue({ version: null, shouldAutoOpen: false, dismissed: false });
+    mocks.markPromptShown.mockReset().mockResolvedValue(undefined);
+    mocks.dismissPrompt.mockReset().mockResolvedValue(undefined);
+    mocks.reducedMotion = true;
+    mocks.isCompact = false;
+    mocks.quietMomentOverride = null;
+    mocks.pathname = "/acme/issues";
+    mocks.guest = false;
+
+    useSessionPromptStore.setState({
+      prompted: false,
+      deckDealt: false,
+      surveyPending: false,
+      activeDialogs: [],
+      updatePending: false,
+      corner: null,
+    });
+    chatStore.current.setState({
+      isOpen: false,
+      floatingChatEnabled: true,
+    });
 
     Object.defineProperty(window, "desktopAPI", {
       configurable: true,
-      value: {
-        openExternal: mocks.openExternal,
-        runtimeConfig: {
-          ok: true,
-          config: { appUrl: "https://multica.example.invalid" },
-        },
-      },
+      value: { openExternal: mocks.openExternal },
     });
     Object.defineProperty(window, "updater", {
       configurable: true,
       value: {
-        onUpdateAvailable: (listener: Listener<{ version: string }>) => {
-          available = listener;
+        getDownloadState: mocks.getDownloadState,
+        getPromptState: mocks.getPromptState,
+        onPromptState: (listener: PromptStateListener) => {
+          promptStateListener = listener;
           return vi.fn();
         },
-        onDownloadProgress: () => vi.fn(),
-        onUpdateDownloaded: (listener: Listener<{ version: string }>) => {
-          downloaded = listener;
-          return vi.fn();
-        },
-        downloadUpdate: mocks.downloadUpdate,
+        markPromptShown: mocks.markPromptShown,
+        dismissPrompt: mocks.dismissPrompt,
+        onUpdateDownloaded: () => vi.fn(),
         installUpdate: mocks.installUpdate,
       },
     });
   });
 
-  it("prompts on an available update and downloads only when asked", () => {
-    mount();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-
-    act(() => available({ version: "0.4.44-ldap.20260923.7" }));
-    expect(screen.getByText("Update available")).toBeInTheDocument();
-    expect(mocks.downloadUpdate).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    expect(mocks.downloadUpdate).toHaveBeenCalledTimes(1);
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
-  it("installs from the primary action once downloaded", () => {
-    mount();
-    act(() => downloaded({ version: "0.4.44-ldap.20260923.7" }));
-
-    fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
-    expect(mocks.installUpdate).toHaveBeenCalledTimes(1);
-
-    // The upstream multica.ai changelog link is gone: LDAP versions do not
-    // exist there, so the deployment download page is the only external link.
+  it("opens in the bottom-right corner with AppRail clean during Stage 1, reports markPromptShown, folds into AppRail on Later, and recalls beside the rail", async () => {
+    renderUpdateFlow();
+    expect(screen.queryByRole("button", { name: "Update ready" })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "See changelog" }),
-    ).not.toBeInTheDocument();
-    expect(mocks.openExternal).not.toHaveBeenCalledWith(
-      "https://multica.ai/changelog#release-0-4-44-ldap-20260923-7",
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
     );
-  });
 
-  it("renders centered and links the deployment download page", () => {
-    mount();
-    act(() => available({ version: "0.6.0-ldap.20261007.1" }));
+    // Stage 1: AppRail stays clean (zero duplicate cue) and updatePending blocks lower-priority cards.
+    expect(screen.queryByRole("button", { name: "Update ready" })).toBeNull();
+    expect(useSessionPromptStore.getState().updatePending).toBe(true);
+    expect(useSessionPromptStore.getState().claimCorner("trial")).toBe(false);
 
-    // Centered overlay: the container spans the viewport and centers its
-    // card, replacing the old bottom-right corner toast.
-    const overlay = screen.getByText("Update available").closest(
-      "div.fixed.inset-0",
-    );
-    expect(overlay).not.toBeNull();
-    expect(overlay).toHaveClass("flex", "items-center", "justify-center");
-
-    fireEvent.click(screen.getByRole("button", { name: "Download page" }));
-    expect(mocks.openExternal).toHaveBeenCalledWith(
-      "https://multica.example.invalid/download",
-    );
-  });
-
-  it("hides the download-page button when the runtime config failed", () => {
-    Object.defineProperty(window, "desktopAPI", {
-      configurable: true,
-      value: {
-        openExternal: mocks.openExternal,
-        runtimeConfig: { ok: false, error: { message: "broken" } },
-      },
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
     });
-    mount();
-    act(() => available({ version: "0.6.0-ldap.20261007.1" }));
 
+    const cornerCard = document.querySelector(
+      '[data-slot="update-notification-corner"]',
+    );
+    expect(cornerCard).toBeInTheDocument();
+    expect(cornerCard).toHaveClass("above-chat-launcher");
+    expect(screen.queryByRole("button", { name: "Update ready" })).toBeNull();
+    expect(mocks.markPromptShown).toHaveBeenCalledExactlyOnceWith("0.18.2");
+    expect(useSessionPromptStore.getState().corner).toBe("update");
+    // System update prompt must NOT spend the marketing session prompt budget.
+    expect(useSessionPromptStore.getState().prompted).toBe(false);
+
+    const changelogButton = screen.getByRole("button", { name: "See changelog" });
+    const laterButton = screen.getByRole("button", { name: "Later" });
+    const restartButton = screen.getByRole("button", { name: "Restart now" });
+    expect(changelogButton).toHaveAttribute("data-slot", "button");
+    expect(laterButton).toHaveAttribute("data-slot", "button");
+    expect(restartButton).toHaveAttribute("data-slot", "button");
+
+    fireEvent.click(changelogButton);
+    expect(mocks.openExternal).toHaveBeenCalledWith(
+      "https://multica.ai/changelog#release-0-18-2",
+    );
+
+    // Deferring closes Stage 1; corner + updatePending release after exit completes.
+    fireEvent.click(laterButton);
+    expect(mocks.dismissPrompt).toHaveBeenCalledExactlyOnceWith("0.18.2");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(useSessionPromptStore.getState().corner).toBeNull();
+    expect(useSessionPromptStore.getState().updatePending).toBe(false);
+    expect(useSessionPromptStore.getState().claimCorner("trial")).toBe(true);
     expect(
-      screen.queryByRole("button", { name: "Download page" }),
-    ).not.toBeInTheDocument();
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+
+    const railTrigger = screen.getByRole("button", { name: "Update ready" });
+    expect(railTrigger).toHaveAttribute(
+      "data-slot",
+      "update-notification-trigger",
+    );
+    expect(
+      railTrigger.querySelector('[data-slot="update-ready-dot"]'),
+    ).toBeInTheDocument();
+
+    // Stage 3: clicking the rail icon opens the local popover beside the rail.
+    fireEvent.click(railTrigger);
+    expect(
+      document.querySelector('[data-slot="update-notification"]'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+    expect(mocks.installUpdate).toHaveBeenCalledOnce();
   });
 
-it("closes visibly and stays closed for the same version", () => {
-    mount();
-    act(() => available({ version: "0.6.0-ldap.20261019.3" }));
+  it("holds the corner until the exit animation completes so a queued card never overlaps mid-exit", async () => {
+    mocks.reducedMotion = false;
+    renderUpdateFlow();
 
-    const dismiss = screen.getByRole("button", { name: "Dismiss update prompt" });
-    // The close affordance must be inside the card, not at the viewport corner.
-    expect(dismiss.closest("div.relative")).not.toBeNull();
-    fireEvent.click(dismiss);
-    expect(screen.queryByText("Update available")).not.toBeInTheDocument();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(useSessionPromptStore.getState().corner).toBe("update");
 
-    // The hourly check announcing the same version must not reopen it.
-    act(() => available({ version: "0.6.0-ldap.20261019.3" }));
-    expect(screen.queryByText("Update available")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
 
-    // A newer version earns a fresh prompt.
-    act(() => available({ version: "0.6.0-ldap.20261019.5" }));
-    expect(screen.getByText("Update available")).toBeInTheDocument();
+    // While exit animation is in flight (e.g. at 66ms), corner must remain held.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(66);
+    });
+    expect(useSessionPromptStore.getState().corner).toBe("update");
+    expect(useSessionPromptStore.getState().updatePending).toBe(true);
+    expect(useSessionPromptStore.getState().claimCorner("trial")).toBe(false);
+
+    // Once the exit finishes, corner and updatePending release cleanly.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(useSessionPromptStore.getState().corner).toBeNull();
+    expect(useSessionPromptStore.getState().updatePending).toBe(false);
+    expect(useSessionPromptStore.getState().claimCorner("trial")).toBe(true);
   });
 
-  it("still asks to restart when a dismissed prompt's download completes", () => {
-    mount();
-    act(() => available({ version: "0.6.0-ldap.20261019.5" }));
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss update prompt" }));
-    expect(screen.queryByText("Update available")).not.toBeInTheDocument();
+  it("dismisses Stage 1 on outside whitespace click on wide windows while ignoring chat-bar triggers and compact windows", async () => {
+    renderUpdateFlow();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
 
-    act(() => downloaded({ version: "0.6.0-ldap.20261019.5" }));
-    expect(screen.getByText("Update ready")).toBeInTheDocument();
+    // Clicking the chat bar trigger (temporary Floating Chat yield) must NOT dismiss Stage 1.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Ask Multica" }), {
+      button: 0,
+      pointerType: "mouse",
+    });
+    expect(mocks.dismissPrompt).not.toHaveBeenCalled();
+
+    // Clicking canvas whitespace on wide window dismisses Stage 1 and folds into AppRail.
+    fireEvent.pointerDown(screen.getByTestId("canvas-whitespace"), {
+      button: 0,
+      pointerType: "mouse",
+    });
+    expect(mocks.dismissPrompt).toHaveBeenCalledExactlyOnceWith("0.18.2");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Update ready" }),
+    ).toBeInTheDocument();
   });
 
-  it("closes with Escape", () => {
-    mount();
-    act(() => available({ version: "0.6.0-ldap.20261019.3" }));
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByText("Update available")).not.toBeInTheDocument();
+  it("does not dismiss Stage 1 on outside click in compact mode", async () => {
+    mocks.isCompact = true;
+    renderUpdateFlow();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+
+    fireEvent.pointerDown(screen.getByTestId("canvas-whitespace"), {
+      button: 0,
+      pointerType: "mouse",
+    });
+    expect(mocks.dismissPrompt).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
   });
 
+  it("defers Stage 1 on Escape and moves to AppRail", async () => {
+    renderUpdateFlow();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(mocks.dismissPrompt).toHaveBeenCalledExactlyOnceWith("0.18.2");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(useSessionPromptStore.getState().corner).toBeNull();
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Update ready" }),
+    ).toBeInTheDocument();
+  });
+
+  it("waits behind a real @multica/ui modal Dialog with custom data-slot, never defers on clicking inside it, and opens once closed", async () => {
+    const view = renderUpdateFlow(
+      "en",
+      <Dialog open>
+        <DialogContent data-slot="trial-ended">
+          <DialogTitle>Trial ended</DialogTitle>
+          <DialogDescription>Choose how to continue</DialogDescription>
+          <button type="button">Continue with Free</button>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const freeButton = screen.getByRole("button", { name: "Continue with Free" });
+    freeButton.focus();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+    expect(mocks.markPromptShown).not.toHaveBeenCalled();
+
+    // Interacting with the business modal must not mark the update deferred.
+    fireEvent.pointerDown(freeButton, { button: 0, pointerType: "mouse" });
+    fireEvent.click(freeButton);
+    expect(mocks.dismissPrompt).not.toHaveBeenCalled();
+
+    // Close the real modal Dialog -> update card opens on next retry.
+    view.rerender(
+      <UpdateFlowTree
+        extra={
+          <Dialog open={false}>
+            <DialogContent data-slot="trial-ended">
+              <DialogTitle>Trial ended</DialogTitle>
+              <DialogDescription>Choose how to continue</DialogDescription>
+              <button type="button">Continue with Free</button>
+            </DialogContent>
+          </Dialog>
+        }
+      />,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_RETRY_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+    expect(mocks.markPromptShown).toHaveBeenCalledExactlyOnceWith("0.18.2");
+  });
+
+  it("does not defer an already-open update card when the user clicks inside an overlaid business modal", async () => {
+    const view = renderUpdateFlow();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+
+    // A business modal with a custom data-slot opens over the visible update card.
+    view.rerender(
+      <UpdateFlowTree
+        extra={
+          <Dialog open>
+            <DialogContent data-slot="trial-ended">
+              <DialogTitle>Trial ended</DialogTitle>
+              <DialogDescription>Choose how to continue</DialogDescription>
+              <button type="button">Continue with Free</button>
+            </DialogContent>
+          </Dialog>
+        }
+      />,
+    );
+
+    const freeButton = screen.getByRole("button", { name: "Continue with Free" });
+    fireEvent.pointerDown(freeButton, { button: 0, pointerType: "mouse" });
+    expect(mocks.dismissPrompt).not.toHaveBeenCalled();
+  });
+
+  it("reports markPromptShown for the new version when an already-open card upgrades in place", async () => {
+    renderUpdateFlow();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(mocks.markPromptShown).toHaveBeenCalledExactlyOnceWith("0.18.2");
+
+    // While 0.18.2 is still visible on screen, 0.18.3 finishes downloading.
+    act(() =>
+      promptStateListener({
+        version: "0.18.3",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    expect(
+      screen.getByText("v0.18.3 will be applied on next launch."),
+    ).toBeInTheDocument();
+    expect(mocks.markPromptShown).toHaveBeenNthCalledWith(2, "0.18.3");
+  });
+
+  it("coordinates with other bottom-right corner cards and claims immediately when the corner frees up", async () => {
+    useSessionPromptStore.setState({ corner: "whats-new" });
+    renderUpdateFlow();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+    expect(useSessionPromptStore.getState().corner).toBe("whats-new");
+
+    act(() => {
+      useSessionPromptStore.getState().releaseCorner("whats-new");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(useSessionPromptStore.getState().corner).toBe("update");
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("yields to an open Floating Chat window and restores both when chat closes and when navigating onto the full-page /chat route", async () => {
+    const view = renderUpdateFlow();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+
+    // Opening floating chat hides the corner card while keeping corner claimed and undismissed.
+    act(() => {
+      chatStore.current.setState({ isOpen: true });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+    expect(useSessionPromptStore.getState().corner).toBe("update");
+    expect(mocks.dismissPrompt).not.toHaveBeenCalled();
+
+    // Pressing Escape while floating chat is open must not dismiss the hidden update card.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(mocks.dismissPrompt).not.toHaveBeenCalled();
+
+    // Navigating to full-page /chat suppresses FloatingChat even while chatStore.isOpen stays true:
+    // the update card must immediately restore instead of staying invisibly hidden.
+    mocks.pathname = "/acme/chat";
+    view.rerender(<UpdateFlowTree />);
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("opens Stage 1 on the /chat route even when chatStore.isOpen was previously true", async () => {
+    chatStore.current.setState({ isOpen: true, floatingChatEnabled: true });
+    mocks.pathname = "/acme/chat";
+    renderUpdateFlow();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("waits while busy or typing and retries until quiet before opening", async () => {
+    mocks.quietMomentOverride = false;
+    renderUpdateFlow();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+
+    mocks.quietMomentOverride = true;
+    fireEvent.keyDown(window, { key: "a" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(QUIET_TYPING_WINDOW_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("retries after UPDATE_PROMPT_RETRY_MS when blocked by an active survey", async () => {
+    useSessionPromptStore.setState({ surveyPending: true });
+    renderUpdateFlow();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+
+    act(() => {
+      useSessionPromptStore.setState({ surveyPending: false });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_RETRY_MS);
+    });
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("stays silent in a secondary window during Stage 1 and reveals AppRail once dismissed", () => {
+    renderUpdateFlow();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: false,
+        dismissed: false,
+      }),
+    );
+    expect(screen.queryByRole("button", { name: "Update ready" })).toBeNull();
+    expect(
+      document.querySelector('[data-slot="update-notification-corner"]'),
+    ).toBeNull();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: false,
+        dismissed: true,
+      }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Update ready" }),
+    ).toBeInTheDocument();
+  });
+
+  it("re-arms Stage 1 and hides the AppRail icon when a newer version downloads", async () => {
+    renderUpdateFlow();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: false,
+        dismissed: true,
+      }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Update ready" }),
+    ).toBeInTheDocument();
+
+    act(() =>
+      promptStateListener({
+        version: "0.18.3",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(screen.queryByRole("button", { name: "Update ready" })).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    expect(
+      screen.getByText("v0.18.3 will be applied on next launch."),
+    ).toBeInTheDocument();
+  });
+
+  it("stays silent in the rail when hydrated as already dismissed until clicked", async () => {
+    vi.useRealTimers();
+    mocks.getPromptState.mockResolvedValue({
+      version: "0.14.2",
+      shouldAutoOpen: false,
+      dismissed: true,
+    });
+    const trigger = await renderHydratedDeferred();
+    expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(
+      await screen.findByText("v0.14.2 will be applied on next launch."),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
+    });
+    expect(mocks.dismissPrompt).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Update ready" }),
+    ).toBeInTheDocument();
+  });
+
+  it("drops above-chat-launcher clearance on the dedicated chat route", async () => {
+    mocks.pathname = "/acme/chat";
+    renderUpdateFlow();
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+    const cornerCard = document.querySelector(
+      '[data-slot="update-notification-corner"]',
+    );
+    expect(cornerCard).toBeInTheDocument();
+    expect(cornerCard).not.toHaveClass("above-chat-launcher");
+    expect(cornerCard).toHaveClass("bottom-[var(--chat-launcher-inset)]");
+  });
+
+  it("renders localized Chinese copy when the locale is zh-Hans", async () => {
+    renderUpdateFlow("zh-Hans");
+    act(() =>
+      promptStateListener({
+        version: "0.18.2",
+        shouldAutoOpen: true,
+        dismissed: false,
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(UPDATE_PROMPT_SETTLE_MS);
+    });
+
+    expect(screen.getByText("更新已就绪")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "查看更新日志" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "稍后" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "立即重启" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "关闭" })).toBeInTheDocument();
+  });
 });
+
+vi.mock("../../../shared/distribution-policy", () => ({ MANAGED_DISTRIBUTION: false }));

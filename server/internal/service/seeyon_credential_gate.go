@@ -17,8 +17,10 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +63,72 @@ type credentialSharingGateKey struct{}
 type credentialSharingGateState struct {
 	confirmed bool
 	exempt    bool
+	comment   *commentCredentialScope
+}
+
+// A queued comment keeps only the scope of a member's approval, never their
+// credentials. A replay must still pass the live invocation and project checks.
+type commentCredentialScope struct {
+	input              db.CommentDeliveryObligation
+	projectID, squadID pgtype.UUID
+}
+
+func (scope *commentCredentialScope) fingerprint(agent db.Agent, names []string) string {
+	c := scope.input
+	// User input and variable names are PostgreSQL text and cannot contain NUL.
+	// Keep the accepted text revision across metadata-only edits.
+	keys := slices.Clone(names)
+	slices.Sort(keys)
+	h := sha256.New()
+	fmt.Fprintf(h, "comment-v1:%d:%s:", c.CommentRevision, c.ActorType)
+	for _, id := range []pgtype.UUID{
+		c.WorkspaceID, c.IssueID, scope.projectID, c.CommentID, c.AgentID, c.ActorID, c.OriginatorUserID, c.AuthoringTaskID,
+		agent.WorkspaceID, agent.OwnerID, agent.RuntimeID, scope.squadID,
+	} {
+		fmt.Fprintf(h, "%s:", id)
+	}
+	fmt.Fprintf(h, "%s\x00%s", c.CommentContent, strings.Join(keys, "\x00"))
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+func (scope *commentCredentialScope) matches(workspaceID, memberID pgtype.UUID, agent db.Agent, names []string) bool {
+	if scope == nil {
+		return false
+	}
+	c := scope.input
+	return c.ActorType == "member" && memberID.Valid && c.ActorID == memberID && c.OriginatorUserID == memberID &&
+		c.WorkspaceID == workspaceID && c.AgentID == agent.ID && c.SeeyonCredentialConsent == scope.fingerprint(agent, names)
+}
+
+// CommentCredentialConsent captures an explicit confirmation only when the
+// current sharing policy actually requires one for this member and agent.
+func (s *TaskService) CommentCredentialConsent(ctx context.Context, issue db.Issue, agent db.Agent, squadID pgtype.UUID, p db.UpsertCommentDeliveryObligationParams) (string, error) {
+	if !credentialSharingGateStateOf(ctx).confirmed || p.ActorType != "member" || !p.ActorID.Valid || p.ActorID != p.OriginatorUserID ||
+		p.WorkspaceID != issue.WorkspaceID || agent.ID != p.AgentID || agent.WorkspaceID == p.WorkspaceID {
+		return "", nil
+	}
+	confirmed, names, err := s.requireCredentialSharingConfirmation(ctx, p.WorkspaceID, p.ActorID, agent)
+	if err != nil || !confirmed {
+		return "", err
+	}
+	scope := commentCredentialScope{input: db.CommentDeliveryObligation{
+		WorkspaceID: p.WorkspaceID, IssueID: issue.ID, CommentID: p.CommentID, AgentID: p.AgentID, CommentRevision: p.SourceRevision, CommentContent: p.SourceContent,
+		ActorType: p.ActorType, ActorID: p.ActorID, OriginatorUserID: p.OriginatorUserID, AuthoringTaskID: p.AuthoringTaskID,
+	}, projectID: issue.ProjectID, squadID: squadID}
+	return scope.fingerprint(agent, names), nil
+}
+
+// WithCommentCredentialConsent narrows even an automatic reconciliation to
+// the original approval. Recompute the fingerprint at credential assembly.
+func WithCommentCredentialConsent(ctx context.Context, issue db.Issue, squadID pgtype.UUID, input db.CommentDeliveryObligation) context.Context {
+	if input.SeeyonCredentialConsent == "" {
+		return ctx
+	}
+	var gate credentialSharingGateState
+	if input.WorkspaceID == issue.WorkspaceID && input.IssueID == issue.ID {
+		gate.comment = &commentCredentialScope{input: input, projectID: issue.ProjectID, squadID: squadID}
+	}
+	return context.WithValue(ctx, credentialSharingGateKey{}, gate)
 }
 
 // WithCredentialSharingConfirmed marks a request as having the initiator's
@@ -150,7 +218,7 @@ func (s *TaskService) requireCredentialSharingConfirmation(ctx context.Context, 
 	if !confirmation.Required {
 		return false, nil, nil
 	}
-	if gate.confirmed {
+	if gate.confirmed || gate.comment.matches(contextWorkspaceID, originatorUserID, agent, confirmation.Names) {
 		// The enforcing seam records the audit line and the metric, so a path
 		// that preflights and then enqueues does not double-audit one click.
 		return true, confirmation.Names, nil
@@ -260,7 +328,7 @@ func (s *TaskService) taskContextWorkspaceID(ctx context.Context, task db.AgentT
 
 // MergePendingComment updates the initiating member and all their credentials
 // together. A refusal leaves the existing run and its audit trail untouched.
-func (s *TaskService) MergePendingComment(ctx context.Context, issue db.Issue, agent db.Agent, p db.MergeCommentIntoPendingTaskParams) (db.AgentTaskQueue, error) {
+func (s *TaskService) MergePendingComment(ctx context.Context, issue db.Issue, agent db.Agent, accepted db.CommentDeliveryObligation, p db.MergeCommentIntoPendingTaskParams) (db.AgentTaskQueue, error) {
 	if err := s.guardRunProjectAccess(ctx, issue, agent, p.NewOriginatorUserID, p.NewAccountableUserID); err != nil {
 		return db.AgentTaskQueue{}, err
 	}
@@ -270,7 +338,8 @@ func (s *TaskService) MergePendingComment(ctx context.Context, issue db.Issue, a
 	}
 	p.NewRuntimeCredentialOverlay = overlay
 	var merged db.AgentTaskQueue
-	err = s.runInTx(ctx, func(q *db.Queries) error {
+	err = s.WithAcceptedCommentWrite(ctx, issue, agent, accepted, p.NewOriginatorUserID, p.NewAccountableUserID, func(q *db.Queries, head pgtype.Text) error {
+		p.HeadSha = head
 		row, err := q.MergeCommentIntoPendingTask(ctx, p)
 		if err != nil {
 			return err

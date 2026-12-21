@@ -1,5 +1,5 @@
 import { createServer, type ServerResponse } from "node:http";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -251,4 +251,15 @@ it("resets a returning workspace while preserving same-workspace search navigati
   expect(input()).toHaveValue("");
 }, TEST_TIMEOUT);
 
-vi.mock("./update-notification", () => ({ UpdateNotification: () => null }));
+vi.mock("./update-notification", () => ({
+  UpdatePromptProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  UpdatePromptCornerCard: () => null,
+  UpdateRailEntry: () => null,
+  useUpdatePromptSafe: () => ({
+    version: null,
+    shouldAutoOpen: false,
+    isDeferred: false,
+    dismiss: () => {},
+    install: () => {},
+  }),
+}));

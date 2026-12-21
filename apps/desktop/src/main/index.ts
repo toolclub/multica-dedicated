@@ -24,6 +24,7 @@ import {
   cancelDaemonServerSwitch,
 } from "./daemon-manager";
 import { setupLocalDirectory } from "./local-directory";
+import { setupGithubStar } from "./github-star";
 import { setupThemeFolder } from "./theme-folder";
 import { setupVoiceInput } from "./voice";
 import { authorizeApp } from "./seeyon/agentapps/authorization";
@@ -1657,6 +1658,7 @@ if (!gotTheLock) {
     });
 
     setupLocalDirectory(() => mainWindows.mostRecent());
+    setupGithubStar();
     setupThemeFolder();
     setupVoiceInput();
 

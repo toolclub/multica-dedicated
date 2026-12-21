@@ -92,7 +92,7 @@ export function StatusPicker({
   // detail, table, board batch toolbar, create-issue modal), so the provider
   // is guaranteed here.
   const wsId = useWorkspaceId();
-  const { categoryOf, colorOf, iconOf } = useIssueStatuses(wsId);
+  const { categoryOf, colorOf, iconOf, isParked } = useIssueStatuses(wsId);
   const labelOf = useStatusLabel(wsId);
 
   // The project workflow's steps, or the catalog in canonical category order
@@ -119,12 +119,13 @@ export function StatusPicker({
   const [pendingStatus, setPendingStatus] = useState<(Partial<UpdateIssueRequest> & {status: IssueStatus}) | null>(null);
 
   const renderOptions = (selection?: StatusSelection, managed = false) => options.map((option) => {
+    const step = !managed && workflow ? workflowStep(workflow, option.key) : undefined;
+    const showsHandoff = option.key !== status && stepHandsOff(step);
     function select(intent: Partial<UpdateIssueRequest> = {}) {
       setOpen(false);
       setQuery("");
       const updates = { ...intent, status: option.key };
-      if (!managed && !intent.workflow_status_intent && workflow && issue &&
-          option.key !== status && stepHandsOff(workflowStep(workflow, option.key))) {
+      if (!intent.workflow_status_intent && issue && showsHandoff) {
         setPendingStatus(updates);
         return;
       }
@@ -142,8 +143,11 @@ export function StatusPicker({
           icon={option.icon} className="h-3.5 w-3.5" />
         <span className="min-w-12 truncate">{option.label}</span>
         {workflowAction?.consequence && <span className="ms-auto text-caption text-brand">{workflowAction.consequence}</span>}
-        {!managed && workflow && option.key !== status && (
-          <StepHandoffHint step={workflowStep(workflow, option.key)} project={project} />
+        {showsHandoff && <StepHandoffHint step={step} project={project} />}
+        {!showsHandoff && !workflowAction?.consequence && isParked(option.key) && (
+          <span className="ml-auto shrink-0 pl-2 text-micro text-muted-foreground">
+            {t(($) => $.parked_status.picker_hint)}
+          </span>
         )}
       </PickerItem>
     );

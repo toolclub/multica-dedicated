@@ -211,7 +211,8 @@ you just connected, pick a provider, and give it a name — or let **Build with 
 configuration from a description. That name is how it shows up on the board and in comments.
 
 **3. Assign it something.** Create an issue in **Todo** and assign it to the agent to start a run
-on your machine. Assigning an issue in **Backlog** won't start a run. Move it to **Todo** when you're ready.
+on your machine. **Backlog** also starts runs by default in new workspaces. If **Auto-start** is off
+for Backlog under **Settings → Workflows → Status library**, move the issue to **Todo** when you're ready.
 The agent comments as it goes and moves the issue to **In Review** when it's done.
 
 Full walkthrough: [Quickstart](https://multica.ai/docs/cloud-quickstart) · [Tutorial](https://multica.ai/docs/tutorial)
@@ -263,6 +264,7 @@ How they differ — models, MCP, session resume, steering, and skills — is in
 | Connect my machines | [Daemon and runtimes](https://multica.ai/docs/daemon-runtimes) · [Install an agent runtime](https://multica.ai/docs/install-agent-runtime) |
 | Connect Git and chat tools | [GitHub](https://multica.ai/docs/github-integration) · [Self-hosted Git](https://multica.ai/docs/vcs-integration) · [Channels](https://multica.ai/docs/channels) |
 | Run it on my own infrastructure | [Self-hosting](SELF_HOSTING.md) · [Security model](https://multica.ai/docs/security-model) · [Environment variables](https://multica.ai/docs/environment-variables) |
+| Configure the self-hosted LDAP build | [Configuration example](deploy/ldap/config.env.example) and [Compose file](docker-compose.ldap.yml) |
 | Script it | [CLI reference](https://multica.ai/docs/cli) · [CLI and daemon guide](CLI_AND_DAEMON.md) · [Auth tokens](https://multica.ai/docs/auth-tokens) |
 | Drive Multica from Antigravity, Claude Code, Codex, or Cursor | [Multica MCP](https://multica.ai/docs/multica-mcp) · [Multica CLI skill](https://github.com/multica-ai/multica-cli) |
 | Compare Multica with other tools | [Linear and Jira](https://multica.ai/docs/compare/linear-jira) · [OpenHands, Devin, Factory](https://multica.ai/docs/compare/openhands-devin-factory) · [Worktree managers](https://multica.ai/docs/compare/worktree-managers) |

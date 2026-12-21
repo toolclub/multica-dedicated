@@ -138,6 +138,9 @@ vi.mock("@multica/core/inbox/mutations", () => {
     useArchiveAllInbox: mutation,
     useArchiveAllReadInbox: mutation,
     useArchiveCompletedInbox: mutation,
+    MarkDoneUndoUnarchiveError: class MarkDoneUndoUnarchiveError extends Error {},
+    useMarkDoneArchiveInbox: mutation,
+    undoMarkDoneArchiveInbox: vi.fn(),
     useUnsubscribeArchiveInbox: mutation,
     undoUnsubscribeArchiveInbox: vi.fn(),
     useRetrySourceContextQuickCreate: () => ({
@@ -771,13 +774,13 @@ describe("InboxPage", () => {
   it("only enables the current inbox view's list", () => {
     reset();
     const main = render(<InboxPage />);
-    expect(queryCalls.find((q) => q.queryKey.includes("list"))?.enabled).toBe(true);
+    expect(queryCalls.find((q) => q.queryKey[0] === "inbox" && q.queryKey.includes("list"))?.enabled).toBe(true);
     expect(queryCalls.find((q) => q.queryKey.includes("pages"))?.enabled).toBe(false);
     main.unmount();
     reset();
     searchParams = new URLSearchParams("view=archived");
     render(<InboxPage />);
-    expect(queryCalls.find((q) => q.queryKey.includes("list"))?.enabled).toBe(false);
+    expect(queryCalls.find((q) => q.queryKey[0] === "inbox" && q.queryKey.includes("list"))?.enabled).toBe(false);
     expect(queryCalls.find((q) => q.queryKey.includes("pages"))?.enabled).toBe(true);
   });
 

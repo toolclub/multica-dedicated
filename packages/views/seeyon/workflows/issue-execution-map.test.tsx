@@ -324,7 +324,9 @@ it("waits for committed comment facts before accepting once and locates the pers
     fireEvent.click(within(card).getByRole("button",{name:"Add clarification"}));
     fireEvent.click(await within(card).findByTestId("new:issue-web:workflow:web:2"));
     expect(await within(card).findByRole("link",{name:"Include all nested departments"})).toHaveAttribute("href","/issues/issue-web#comment-note-id");
-    expect(api.createComment).toHaveBeenCalledWith("issue-web",comment.content,undefined,undefined,undefined,undefined,undefined);
+    expect(api.createComment).toHaveBeenCalledExactlyOnceWith(
+      "issue-web", comment.content, undefined, undefined, undefined, undefined, undefined, expect.stringMatching(/\S/),
+    );
     const accept=within(card).getByRole("button",{name:"Accept this round"});
     expect(accept).toBeDisabled();
     expect(api.requestJSON.mock.calls.some(([path,req])=>req?.method==="POST" && path.includes("/execution/"))).toBe(false);

@@ -110,7 +110,17 @@ test("通讯录研发流程可从父任务和子任务直接验收，两项 MR �
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const subtaskName=translated(en.progress.viewSubtask,zh.progress.viewSubtask);
   const graphLink=map.locator('.react-flow__node[data-id="product_design"]').getByRole("link",{name:subtaskName});
-  await expect(graphLink).toHaveAttribute("href",new URL(url(child.product_design)).pathname);
+  // Links may use an issue identifier after the graph resolves its children.
+  // Check the workspace and the actual target in both route formats.
+  const expectChildLink = async (link: Locator, issueId: string) => {
+    await expect(link).toHaveAttribute("href", /.+/);
+    const target = new URL((await link.getAttribute("href"))!, origin);
+    expect(target.origin).toBe(origin);
+    const key = target.pathname.split("/").pop()!;
+    expect(target.pathname).toBe(new URL(url(key)).pathname);
+    expect((await request("/api/issues/" + key)).id).toBe(issueId);
+  };
+  await expectChildLink(graphLink, child.product_design);
   await map.getByRole("combobox",{name:/节点详情|Node details/i}).selectOption("product_design");
   const [fromGraph]=await Promise.all([context.waitForEvent("page"),graphLink.click()]);
   await expect(fromGraph.getByTestId("workflow-child-progress")).toBeVisible();
@@ -127,7 +137,7 @@ test("通讯录研发流程可从父任务和子任务直接验收，两项 MR �
   for(const id of ["frontend_design","backend_design","test_design"]) await accept(id);
   await accept("design_merge");
   const directLink=card("human_clarification").getByRole("link",{name:subtaskName});
-  await expect(directLink).toHaveAttribute("href",new URL(url(child.human_clarification)).pathname);
+  await expectChildLink(directLink, child.human_clarification);
   const [childPage]=await Promise.all([context.waitForEvent("page"),directLink.click()]);
   const childProgress=childPage.getByTestId("workflow-child-progress");
   await childProgress.getByRole("button",{name:translated(en.progress.addNote,zh.progress.addNote)}).click();

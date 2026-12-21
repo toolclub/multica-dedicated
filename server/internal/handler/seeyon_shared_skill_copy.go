@@ -161,7 +161,7 @@ func validateSharedSkillCopyLimits(contentBytes int64, files []sharedSkillCopyFi
 // creatorID is the copying user: the clone records them as its creator.
 func (h *Handler) attachCreateAgentSkills(
 	w http.ResponseWriter, r *http.Request, tx pgx.Tx, qtx *db.Queries,
-	agentID, workspaceID, creatorID pgtype.UUID, skillIDs, disabledSkillIDs []pgtype.UUID,
+	agentID, workspaceID, creatorID pgtype.UUID, skillIDs, disabledSkillIDs []pgtype.UUID, viewer skillViewer,
 ) bool {
 	ctx := r.Context()
 	// A duplicate can carry the source agent's per-skill enable state. Match it
@@ -180,7 +180,7 @@ func (h *Handler) attachCreateAgentSkills(
 			return !policyDenied
 		}
 		policyRead = true
-		ws, err := h.Queries.GetWorkspace(ctx, workspaceID)
+		ws, err := qtx.GetWorkspace(ctx, workspaceID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to load workspace settings")
 			return false
@@ -198,6 +198,10 @@ func (h *Handler) attachCreateAgentSkills(
 			WorkspaceID: workspaceID,
 		})
 		if err == nil {
+			if !viewer.canViewSkill(skillAccessOf(local)) {
+				writeError(w, http.StatusBadRequest, "skill does not belong to this workspace")
+				return false
+			}
 			if err := qtx.AddAgentSkill(ctx, db.AddAgentSkillParams{
 				AgentID: agentID,
 				SkillID: local.ID,

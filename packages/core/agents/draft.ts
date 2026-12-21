@@ -269,6 +269,8 @@ export function buildDuplicateDraft(
     canAddInvocationMembers?: boolean;
   },
 ): AgentDraft {
+  // Exclude restricted skills from both the selection and the cross-workspace copy.
+  const copyableSkills = source.skills.filter((skill) => !skill.restricted);
   const keepsRuntime =
     !!source.runtime_id &&
     options.runtimes.some(
@@ -290,15 +292,15 @@ export function buildDuplicateDraft(
     model: keepsRuntime ? source.model ?? "" : "",
     thinkingLevel: keepsRuntime ? source.thinking_level ?? "" : "",
     serviceTier: keepsRuntime ? source.service_tier ?? "" : "",
-    skillIds: new Set(source.skills.map((skill) => skill.id)),
+    skillIds: new Set(copyableSkills.map((skill) => skill.id)),
     // seeyon: keep the source's per-skill enable state on the copy
     disabledSkillIds: new Set(
-      source.skills
+      copyableSkills
         .filter((skill) => skill.enabled === false)
         .map((skill) => skill.id),
     ),
     // seeyon: mark cross-workspace skills as copies (shared-agent-skill-copy)
-    foreignSkills: collectAgentCopySkillSources(source.skills, {
+    foreignSkills: collectAgentCopySkillSources(copyableSkills, {
       sourceWorkspaceId: source.workspace_id,
       targetWorkspaceId: options.targetWorkspaceId,
       targetSkillNames: options.targetSkillNames,
@@ -380,4 +382,9 @@ export function buildCreateAgentRequest(options: {
     }
   }
   return request;
+}
+
+/** How many of an agent's skills a duplicate leaves out as restricted. */
+export function restrictedSkillsLeftOut(source: Pick<Agent, "skills">): number {
+  return source.skills.filter((skill) => skill.restricted).length;
 }

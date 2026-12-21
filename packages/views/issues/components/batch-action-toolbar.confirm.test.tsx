@@ -46,10 +46,6 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
   useQueryClient: () => ({fetchQuery: async () => ({enabled:false})}),
 }));
 
-vi.mock("@multica/core/issue-statuses/hooks", () => ({
-  useIssueStatuses: () => ({categoryOf:(key:string) => key === "cancelled" ? "closed" : key}),
-}));
-
 const openModal = vi.hoisted(() => vi.fn());
 vi.mock("@multica/core/modals", () => ({
   useModalStore: (selector: (s: { open: typeof openModal }) => unknown) => selector({ open: openModal }),
@@ -205,6 +201,37 @@ describe("BatchActionToolbar status routing (MUL-4155)", () => {
       expect.objectContaining({ issueIds: ["a"], mode: "assign", assigneeType: "agent", assigneeId: "agent-1" }),
     );
     expect(batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it("uses assign-parked mode when a single parked issue is assigned to an agent", () => {
+    render(<BatchActionToolbar issues={[makeIssue({ status: "backlog" })]} />);
+    fireEvent.click(screen.getByTestId("assign-agent"));
+    expect(openModal).toHaveBeenCalledWith(
+      "issue-run-confirm",
+      expect.objectContaining({
+        issueIds: ["a"],
+        mode: "assign-parked",
+        status: "backlog",
+        assigneeType: "agent",
+        assigneeId: "agent-1",
+      }),
+    );
+    expect(batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it("applies agent assignment directly when every selected issue is terminal", () => {
+    selection.selectedIds = new Set(["a", "b"]);
+    render(
+      <BatchActionToolbar
+        issues={[makeIssue({ id: "a", status: "done" }), makeIssue({ id: "b", status: "cancelled" })]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("assign-agent"));
+    expect(openModal).not.toHaveBeenCalled();
+    expect(batchUpdate).toHaveBeenCalledWith({
+      ids: ["a", "b"],
+      updates: { assignee_type: "agent", assignee_id: "agent-1" },
+    });
   });
 
   it("applies member assignment directly (never starts a run)", () => {

@@ -388,6 +388,8 @@ func (o *codexFirstItemWaitObservation) snapshot() (time.Duration, string, strin
 // and communicating via JSON-RPC 2.0 over stdin/stdout.
 type codexBackend struct {
 	cfg Config
+	// The backend spans retries of one task. The pooled process spans tasks.
+	sentNotices sync.Map // fixed diagnostic text -> struct{}
 }
 
 func buildCodexArgs(opts ExecOptions, logger *slog.Logger) []string {
@@ -1034,6 +1036,14 @@ func (b *codexBackend) Execute(ctx context.Context, prompt string, opts ExecOpti
 				holdingPins = false
 			}
 			for msg := range session.Messages {
+				// Diagnostics can precede the turn. Forward them without committing
+				// a session that may still be discarded by the startup retry.
+				if msg.Type == MessageNotice {
+					if _, sent := b.sentNotices.LoadOrStore(msg.Content, struct{}{}); !sent {
+						msgCh <- msg
+					}
+					continue
+				}
 				if holdingPins && msg.Type == MessageStatus && msg.Status == "running" {
 					heldPins = append(heldPins, msg)
 					continue
@@ -1276,7 +1286,9 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			semanticObserved.Store(true)
 		},
 		onMessage: func(msg Message) {
-			observeMessage(msg)
+			if msg.Type != MessageNotice {
+				observeMessage(msg)
+			}
 			trySend(msgCh, msg)
 		},
 		onToolActivity: func(callID string, started bool) {
@@ -1485,6 +1497,11 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			} else {
 				b.cfg.Logger.Info("codex thread started", "thread_id", threadID)
 			}
+		}
+
+		// A warm hit reuses the loaded thread and matching config fingerprint.
+		if b.cfg.CodexInheritUserHooks && !proc.hookCheckReusable {
+			proc.hookCheckReusable = c.checkUserHooks(runCtx, threadID)
 		}
 
 		// 3. Send turn and wait for completion. When a resume was expected but we
@@ -2712,7 +2729,7 @@ func (g *codexTurnNotificationGate) accept(method string, params map[string]any)
 		}
 		turnID := extractNestedString(params, "turn", "id")
 		return g.turnID == "" || turnID == "" || turnID == g.turnID
-	case method == "thread/status/changed" || method == "error" || strings.HasPrefix(method, "item/"):
+	case method == "thread/status/changed" || method == "error" || method == "hook/completed" || strings.HasPrefix(method, "item/"):
 		if !g.started {
 			return true
 		}
@@ -3242,7 +3259,18 @@ func (c *codexClient) handleNotification(raw map[string]json.RawMessage) {
 	if c.acceptNotification != nil && !c.acceptNotification(method, params) {
 		if c.onDiscardedNotification != nil {
 			c.onDiscardedNotification(method, params)
+			// SessionStart may finish before turn/start. Keep the normal replay
+			// filter and its retry bookkeeping, forwarding only this diagnostic.
+			if c.cfg.CodexInheritUserHooks && method == "hook/completed" && params["turnId"] == nil &&
+				extractNestedString(params, "run", "eventName") == "sessionStart" {
+				c.reportUserHookFailure(params)
+			}
 		}
+		return
+	}
+
+	if method == "hook/completed" && c.cfg.CodexInheritUserHooks {
+		c.reportUserHookFailure(params)
 		return
 	}
 
@@ -3775,6 +3803,10 @@ func (c *codexClient) handleRawNotification(method string, params map[string]any
 				errMsg = "codex turn failed"
 			}
 			c.setTurnError(errMsg)
+		} else if !aborted && status != "completed" {
+			// The notification closes the turn, but only an explicit completed
+			// status confirms success. Preserve any earlier protocol error.
+			c.setTurnError("codex turn/completed missing a valid terminal status")
 		}
 
 		// Extract usage from turn/completed if present (e.g. params.turn.usage).

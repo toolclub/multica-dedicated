@@ -139,6 +139,7 @@ func TestLDAPExecutionControlOnlyOnTaskRoutes(t *testing.T) {
 		"/api/daemon/tasks/current/supplements/comment/ack":           "mlc_current",
 		"/api/daemon/runtimes/rt/tasks/current/skill-bundles/resolve": "mlc_current",
 		"/api/daemon/tasks/other/context-receipt":                     "daemon",
+		"/api/daemon/tasks/current/process-cleanup-confirmed":         "daemon",
 		"/api/daemon/tasks/current/gc-check":                          "daemon",
 		"/api/daemon/workspaces/ws/gc-check":                          "daemon",
 		"/api/tasks/current/messages":                                 "daemon",

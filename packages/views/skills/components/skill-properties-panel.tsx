@@ -26,6 +26,7 @@ import { LabelPicker } from "../../issues/components/pickers/label-picker";
 import { useT, useTimeAgo } from "../../i18n";
 import { useConfigStore } from "@multica/core/config";
 import { originSourceUrl, originVersion, totalFileCount, type OriginInfo } from "../lib/origin";
+import { SkillAccessSection } from "./skill-access-section";
 
 function ReadOnlySkillLabels({ skillId }: { skillId: string }) {
   const wsId = useWorkspaceId();
@@ -322,6 +323,8 @@ export function SkillPropertiesPanel({
           )}
         </ObjectProperty>
       </ObjectPanelSection>
+
+      <SkillAccessSection skill={skill} canEdit={canEdit} />
 
       <p className="px-2 text-caption leading-relaxed text-muted-foreground">
         {canEdit

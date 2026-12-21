@@ -61,6 +61,7 @@ func executionReceiptTest(t *testing.T) executionReceiptFixture {
 	router.Use(h.LDAPDaemonAuth(middleware.DaemonAuth(h.Queries, nil, nil)))
 	router.Post("/api/daemon/tasks/{taskId}/complete", h.CompleteTask)
 	router.Post("/api/daemon/tasks/{taskId}/cancel-ack", h.AckTaskCancelled)
+	router.Post("/api/daemon/tasks/{taskId}/process-cleanup-confirmed", h.ConfirmTaskProcessCleanup)
 	router.Post("/api/daemon/tasks/{taskId}/messages", h.ReportTaskMessages)
 	return executionReceiptFixture{h: h, f: f, router: router, task: task, user: user, control: control, epoch: uuidToString(binding.Epoch)}
 }
@@ -156,8 +157,8 @@ func TestLDAPExecutionReceiptCannotOverwriteExplicitCancellation(t *testing.T) {
 	}
 }
 
-func TestLDAPExecutionReceiptSharedPublisherNeedsNoReceiverMembership(t *testing.T) {
-	f := executionReceiptTest(t)
+func (f executionReceiptFixture) sharedPublisher(t *testing.T) LoginResponse {
+	t.Helper()
 	// A separate publisher owns the execution machine, not the receiving Issue.
 	directory := f.h.LDAP.Directory.(*ldapTestDirectory)
 	publisher := ldapEmployee(t, f.h, directory, f.f, "publisher-"+uuid.NewString())
@@ -169,6 +170,44 @@ func TestLDAPExecutionReceiptSharedPublisherNeedsNoReceiverMembership(t *testing
 	if n := f.f.Count(t, "SELECT count(*) FROM member WHERE workspace_id=$1 AND user_id=$2", f.f.WorkspaceID, publisher.User.ID); n != 0 {
 		t.Fatal("publisher accidentally has receiver membership")
 	}
+	return publisher
+}
+
+func TestLDAPExecutionReceiptSharedProcessCleanup(t *testing.T) {
+	f := executionReceiptTest(t)
+	publisher := f.sharedPublisher(t)
+	f.f.Exec(t, "UPDATE agent_task_queue SET status='failed',failure_reason='cleanup_unconfirmed',completed_at=now(),result=$2 WHERE id=$1", f.task.ID, piCleanupResult)
+	// An ended run still needs to release its process fence after its user leaves.
+	f.f.Exec(t, "UPDATE ldap_user_binding SET state='disabled',epoch=$2 WHERE user_id=$1", f.user.User.ID, uuid.NewString())
+	request := func(token string) *http.Request {
+		req := f.request("process-cleanup-confirmed", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return req
+	}
+	testutil.Call(t, f.router.ServeHTTP, request(f.control)).Want(http.StatusUnauthorized)
+	mismatched := request(publisher.Token)
+	mismatched.Header.Set(executionlease.ReceiptEpochHeader, uuid.NewString())
+	testutil.Call(t, f.router.ServeHTTP, mismatched).Want(http.StatusUnauthorized)
+	stale := request(publisher.Token)
+	stale.Header.Set(executionlease.ReceiptDispatchHeader, time.Now().UTC().Format(time.RFC3339Nano))
+	testutil.Call(t, f.router.ServeHTTP, stale).Want(http.StatusConflict)
+	for _, want := range []bool{true, false} {
+		var out struct {
+			Confirmed bool `json:"confirmed"`
+		}
+		testutil.Call(t, f.router.ServeHTTP, request(publisher.Token)).Want(http.StatusOK).JSON(&out)
+		if out.Confirmed != want {
+			t.Fatalf("confirmed=%t, want %t", out.Confirmed, want)
+		}
+	}
+	if f.f.Count(t, "SELECT count(*) FROM agent_task_queue WHERE id=$1 AND status='failed' AND failure_reason='cleanup_unconfirmed' AND result->>'process_cleanup_confirmed'='true'", f.task.ID) != 1 {
+		t.Fatal("cleanup must release only the process fence")
+	}
+}
+
+func TestLDAPExecutionReceiptSharedPublisherNeedsNoReceiverMembership(t *testing.T) {
+	f := executionReceiptTest(t)
+	publisher := f.sharedPublisher(t)
 	f.expire(t)
 	req := f.request("complete", map[string]string{"output": "Shared original result"})
 	req.Header.Set("Authorization", "Bearer "+publisher.Token)

@@ -473,6 +473,7 @@ export function useIssueTimeline(
           suppressAgentIds: pending.suppressAgentIds,
           steerTaskIds: pending.steerTaskIds,
           clientId,
+          idempotencyKey: pending.idempotencyKey,
           authorId: userId,
         });
         warnUnhandledTriggers(comment?.trigger_outcomes, comment?.content);
