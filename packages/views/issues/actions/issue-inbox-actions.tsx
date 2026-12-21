@@ -16,9 +16,12 @@ import {
 } from "@multica/core/inbox/selection-store";
 import type { InboxItem, Issue } from "@multica/core/types";
 import { findSnoozedInboxIssue, snoozedInboxOptions } from "@multica/core/inbox/queries";
+import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
+import { issueDetailOptions } from "@multica/core/issues/queries";
 import { nextInboxRow } from "@multica/core/inbox/open-row";
 import { useWorkspacePaths } from "@multica/core/paths";
-import { InboxArchiveButton, InboxBar, InboxBarButton, InboxBarStatus, InboxOpenBar } from "../../inbox/components/inbox-bar";
+import { useIsGuest } from "@multica/core/permissions";
+import { InboxArchiveButton, InboxBar, InboxBarButton, InboxBarStatus, InboxMarkDoneButton, InboxOpenBar } from "../../inbox/components/inbox-bar";
 import { inboxRowHref } from "../../inbox/components/inbox-display";
 import { InboxKeptActions, InboxNextButton, useKeptInboxRowText } from "../../inbox/components/inbox-kept-actions";
 import {
@@ -33,6 +36,7 @@ import { formatSnoozeTime } from "../../inbox/components/inbox-snooze-time";
 import { useInboxShortcut } from "../../inbox/components/use-inbox-shortcut";
 import { useInboxSnooze, useIssueSnooze } from "../../inbox/components/use-inbox-snooze";
 import { useFilteredInboxRows } from "../../inbox/components/use-filtered-inbox-rows";
+import { canMarkInboxIssueDone, type InboxCompletion } from "../../inbox/components/use-mark-done-archive";
 import { useUnsubscribeArchive } from "../../inbox/components/use-unsubscribe-archive";
 import { useAutoArchiveCause } from "../../inbox/components/use-auto-archive-cause";
 import {
@@ -44,7 +48,7 @@ import {
 import { useLocale, useT } from "../../i18n";
 
 /** Shared Inbox notification state & actions for an open issue detail header. */
-function useIssueInboxNotification(issueId: string, isSnoozedView: boolean) {
+function useIssueInboxNotification(issueId: string, isSnoozedView: boolean, complete?: InboxCompletion) {
   const { t } = useT("inbox");
   const wsId = useWorkspaceId();
   const p = useWorkspacePaths();
@@ -66,6 +70,16 @@ function useIssueInboxNotification(issueId: string, isSnoozedView: boolean) {
   const { snoozeIssue, unsnoozeIssue } = useIssueSnooze();
   const { data: snoozedList } = useQuery(snoozedInboxOptions(wsId));
   const snoozed = item ? undefined : findSnoozedInboxIssue(snoozedList, issueId);
+  const guest = useIsGuest(wsId);
+  const statusCatalog = useIssueStatuses(wsId);
+  const { data: issue } = useQuery({ ...issueDetailOptions(wsId, issueId), enabled: !!item && !guest });
+  const currentStatus = issue?.status ?? item?.issue_status ?? null;
+  const canMarkDone = canMarkInboxIssueDone({
+    guest,
+    item,
+    issue,
+    catalog: statusCatalog,
+  });
 
   const archiveItem = () => {
     if (!item) return;
@@ -78,6 +92,29 @@ function useIssueInboxNotification(issueId: string, isSnoozedView: boolean) {
       href: inboxRowHref(p, item),
       clearedAt: Date.now(),
     });
+  };
+
+  const markDoneItem = () => {
+    if (!complete || !item || !canMarkDone || !currentStatus) return;
+    const label = clearedLabelForItem(item);
+    const href = inboxRowHref(p, item);
+    complete({
+      id: item.id,
+      issueId,
+      prevStatus: currentStatus,
+      label,
+      returnHref: href,
+    }, (actionId) => leave(issueId, next, {
+      kind: "done_archived",
+      actionId,
+      itemId: item.id,
+      issueId,
+      prevStatus: currentStatus,
+      key: issueId,
+      label,
+      href,
+      clearedAt: Date.now(),
+    }));
   };
 
   const unsubscribeItem = (scope: InboxUnsubscribeScope) => {
@@ -170,11 +207,13 @@ function useIssueInboxNotification(issueId: string, isSnoozedView: boolean) {
     settled,
     snoozed,
     next,
+    canMarkDone,
     restore,
     unsnooze,
     snoozeIssue,
     unsnoozeIssue,
     archiveItem,
+    markDoneItem,
     unsubscribeItem,
     snoozeItem,
     moveOn,
@@ -192,12 +231,14 @@ function useIssueInboxNotification(issueId: string, isSnoozedView: boolean) {
  * header slot stays up rather than blinking out and back in.
  */
 export function IssueInboxBar({
+  complete,
   issueId,
   movingOn = false,
   isSnoozedView = false,
   onOpenMoreMenu,
   registerUnsubscribeShortcut = true,
 }: {
+  complete: InboxCompletion;
   issueId: string;
   movingOn?: boolean;
   /** Opened from the Snoozed tab: show only its snooze controls without touching the live Inbox list. */
@@ -214,15 +255,17 @@ export function IssueInboxBar({
     settled,
     snoozed,
     next,
+    canMarkDone,
     restore,
     unsnooze,
     snoozeIssue,
     unsnoozeIssue,
     archiveItem,
+    markDoneItem,
     unsubscribeItem,
     snoozeItem,
     moveOn,
-  } = useIssueInboxNotification(issueId, isSnoozedView);
+  } = useIssueInboxNotification(issueId, isSnoozedView, complete);
 
   // Remember that this issue showed controls, so while the page is still
   // handing off to the next notification (`movingOn`) it stays up instead of
@@ -237,6 +280,7 @@ export function IssueInboxBar({
 
   // Archived already, E moves on (to the next notification or Inbox Zero).
   useInboxShortcut("archiveInboxItem", item ? archiveItem : settled ? moveOn : null);
+  useInboxShortcut("markDoneArchiveInboxItem", canMarkDone ? markDoneItem : null);
   useInboxShortcut(
     "snoozeInboxItem",
     item ? () => setSnoozeOpen(true) : snoozed ? () => unsnooze(snoozed.item_id, issueId) : null,
@@ -305,8 +349,16 @@ export function IssueInboxBar({
         onOpenChange={setSnoozeOpen}
         onSnooze={snoozeItem}
         side="bottom"
-        trigger={<InboxBarButton icon={<AlarmClock />} label={t(($) => $.snooze.action)} shortcut="snoozeInboxItem" />}
+        trigger={
+          <InboxBarButton
+            icon={<AlarmClock />}
+            label={t(($) => $.snooze.action)}
+            shortcut="snoozeInboxItem"
+            iconOnly
+          />
+        }
       />
+      {canMarkDone && <InboxMarkDoneButton onClick={markDoneItem} />}
       <InboxArchiveButton onClick={archiveItem} />
     </InboxOpenBar>
   );
@@ -318,17 +370,20 @@ export function IssueInboxBar({
  * when settled/snoozed/archived (returning `null` when nothing applies).
  */
 export function IssueInboxMoreMenuItems({
+  complete,
   issueId,
   isSnoozedView = false,
   isArchivedView = false,
 }: {
+  complete: InboxCompletion;
   issueId: string;
   isSnoozedView?: boolean;
   isArchivedView?: boolean;
 }) {
-  const { item, settled, snoozed, toggleReadItem, unsubscribeItem } = useIssueInboxNotification(
+  const { item, settled, snoozed, canMarkDone, toggleReadItem, markDoneItem, unsubscribeItem } = useIssueInboxNotification(
     issueId,
     isSnoozedView || isArchivedView,
+    complete,
   );
 
   if (isArchivedView) {
@@ -341,6 +396,7 @@ export function IssueInboxMoreMenuItems({
         userId={item.recipient_id}
         read={item.read === true}
         onToggleRead={toggleReadItem}
+        onMarkDone={canMarkDone ? markDoneItem : undefined}
         onUnsubscribe={unsubscribeItem}
         sectionHeaders
       />

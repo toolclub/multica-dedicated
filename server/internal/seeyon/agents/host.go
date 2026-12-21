@@ -261,7 +261,7 @@ func (p *PlatformHost) AuthorizeSelection(r *http.Request, a Actor, input Select
 			if p.Tasks == nil {
 				return result, problem(503, "skill_source_unavailable")
 			}
-			skills, err := p.Tasks.LoadAgentSkills(r.Context(), agent.ID)
+			skills, err := p.Tasks.LoadExportableAgentSkills(r.Context(), agent.ID, agent.WorkspaceID)
 			if err != nil {
 				return result, err
 			}

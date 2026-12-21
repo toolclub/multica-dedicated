@@ -79,6 +79,14 @@ function AutomaticUpdatesSettingsTab() {
       setState({ status: "error", message: result.error });
       return;
     }
+    if (result.downloadState?.status === "downloaded") {
+      setState({ status: "ready", latestVersion: result.downloadState.version });
+      return;
+    }
+    if (result.downloadState?.status === "downloading") {
+      setState({ status: "downloading", latestVersion: result.downloadState.version, percent: null });
+      return;
+    }
     setState(
       result.available
         ? { status: "available", latestVersion: result.latestVersion }
@@ -88,6 +96,15 @@ function AutomaticUpdatesSettingsTab() {
 
   // The user downloads explicitly; track the transfer and the ready state.
   useEffect(() => {
+    let mounted = true;
+    void window.updater.getDownloadState?.().then((snapshot) => {
+      if (!mounted || snapshot.status !== "downloaded") return;
+      setState((prev) => prev.status === "idle"
+        ? { status: "ready", latestVersion: snapshot.version }
+        : prev);
+    }).catch(() => {
+      // A manual check and the live download events remain available.
+    });
     const offProgress = window.updater.onDownloadProgress((progress) => {
       setState((prev) =>
         prev.status === "available" || prev.status === "downloading"
@@ -99,6 +116,7 @@ function AutomaticUpdatesSettingsTab() {
       setState({ status: "ready", latestVersion: info.version });
     });
     return () => {
+      mounted = false;
       offProgress();
       offDownloaded();
     };

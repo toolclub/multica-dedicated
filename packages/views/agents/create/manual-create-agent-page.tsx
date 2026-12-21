@@ -7,6 +7,7 @@ import { api } from "@multica/core/api";
 import {
   agentBuilderSessionKeys,
   duplicateDropsForeignAccess,
+  restrictedSkillsLeftOut,
   toStoredAgentDraft,
 } from "@multica/core/agents";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -223,6 +224,13 @@ export function ManualCreateAgentPage() {
           {duplicateAgent && (
             <div className="mb-5 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-body">
               {t(($) => $.creation_studio.duplicate_env_notice)}
+            </div>
+          )}
+          {duplicateAgent && restrictedSkillsLeftOut(duplicateAgent) > 0 && (
+            <div className="mb-5 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-body">
+              {t(($) => $.creation_studio.duplicate_restricted_skills_notice, {
+                count: restrictedSkillsLeftOut(duplicateAgent),
+              })}
             </div>
           )}
           {duplicateRuntimeReset && (

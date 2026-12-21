@@ -506,7 +506,7 @@ export function WorkflowCanvas({
             {currentSteps.slice(2).map(def=><option value={def.id} key={def.id}>{def.title}</option>)}
           </select>}
         </div>}
-      {decisions.length > 0 && execution && referenceId && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2 px-3 pb-2 has-[details[open]]:items-start has-[textarea]:items-start">
+      {decisions.length > 0 && execution && referenceId && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-2 px-3 pb-2 has-[details[open]]:items-start has-[textarea]:items-start">
         {decisions.map(def => <div key={def.id} data-testid="workflow-decision-card" data-node-id={def.id} hidden={!visibleDecisions.some(item => item.id === def.id)}
           ref={element => {if (element) actionCards.current.set(def.id, element); else actionCards.current.delete(def.id);}}
           className={cn("min-w-0 rounded-lg border border-surface-border p-3 [&>section]:h-full", selected === def.id && "border-brand",

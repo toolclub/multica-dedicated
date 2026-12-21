@@ -83,6 +83,18 @@
     "create_will_start": "{{name}} начнёт работу сразу после создания.",
     "create_will_start_squad": "Лидер команды {{name}} рассмотрит задачу и начнёт распределять работу сразу после создания.",
     "create_parked": "Назначено — работа не начнётся, пока задача в статусе «Бэклог».",
+    "title_assign_parked": "Задача в статусе «{{status}}»",
+    "assign_parked_single": "Назначить эту задачу на {{name}}. Пока задача в статусе «{{status}}», агенты не запускаются автоматически.",
+    "keep_parked": "Назначить в «{{status}}»",
+    "move_todo_and_start": "В «К выполнению» и запустить",
+    "title_assign_batch_parked": "Выбранные задачи в отложенном статусе",
+    "assign_batch_all_parked": "Все выбранные задачи ({{count}}) находятся в отложенном статусе. Назначение {{name}} не запустит их автоматически.",
+    "keep_batch_parked": "Назначить без запуска",
+    "assign_batch_mixed": "Назначить задачи ({{count}}) на {{name}}. Часть из них ({{parkedCount}}) в отложенном статусе и не запустится автоматически.",
+    "promote_batch_parked_checkbox": "Также перевести отложенные задачи ({{parkedCount}}) в «К выполнению» и запустить",
+    "confirm_assign_and_move": "Назначить и перевести в «К выполнению»",
+    "create_parked_status": "Назначено на {{name}}, но статус «{{status}}» отложен и не запускается автоматически.",
+    "switch_to_todo": "Перевести в «К выполнению»",
     "variable_missing": "This agent needs personal variables you haven't configured: {{names}}. The assignment is saved, but no run will start until you add them under Settings → My variables.",
     "variable_conflict": "These names clash with the agent's own environment: {{names}}. The agent owner must rename its own definition before a run can start."
   },
@@ -266,7 +278,11 @@
       "sub_issue_of": "Подзадача для {{identifier}}",
       "error_missing_variables": "This agent needs your personal variables: {{variables}}. Configure them in Settings → My variables, then retry.",
       "error_variable_conflict": "The referenced variable names clash with the agent's own environment: {{variables}}. Rename one and retry."
-    }
+    },
+    "submit_parked": "Создать и отложить",
+    "toast_created_parked": "Задача создана (пауза в «{{status}}»)",
+    "toast_move_todo_and_start": "В «К выполнению» и запустить",
+    "toast_created_suppressed": "Задача создана (не запущена)"
   },
   "mark_duplicate": {
     "title": "Отметить как дубликат",

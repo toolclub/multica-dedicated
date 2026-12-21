@@ -99,6 +99,12 @@ import { InboxList } from "./inbox-list";
 import { InboxFilterMenu } from "./inbox-filter-menu";
 import { InboxFilterChipsBar } from "./inbox-filter-options";
 import { InboxContextMenuProvider } from "./inbox-context-menu";
+import {
+  resolveInboxIssueStatus,
+  useInboxMarkDoneEligible,
+  useInboxCompletion,
+  type InboxCompletion,
+} from "./use-mark-done-archive";
 import { useInboxUnsubscribable, useUnsubscribeArchive } from "./use-unsubscribe-archive";
 import { inboxTabFromParam, inboxTabHref, type InboxTab, type InboxView } from "./inbox-view";
 import { InboxTabs } from "./inbox-tabs";
@@ -151,10 +157,15 @@ export function InboxPage() {
     if (isLoading) return null;
     if (role && role !== "guest") return <ReviewInbox key={wsId} wsId={wsId} />;
   }
-  return <MessageInbox />;
+  return <InboxWithCompletion key={wsId} />;
 }
 
-function MessageInbox() {
+function InboxWithCompletion() {
+  const { complete, dialog } = useInboxCompletion();
+  return <><MessageInbox complete={complete} />{dialog}</>;
+}
+
+function MessageInbox({ complete }: { complete: InboxCompletion }) {
   const queryClient = useQueryClient();
   const { t } = useT("inbox");
   const { t: tCommon } = useT("common");
@@ -755,6 +766,36 @@ function MessageInbox() {
   const settledNotice = settledRow && !settledRow.item.issue_id ? settledRow : null;
   const { cause: settledCause } = useAutoArchiveCause(settledNotice);
 
+  const canMarkDone = useInboxMarkDoneEligible(wsId);
+  const handleMarkDoneArchive = (id: string) => {
+    const item = listedItems.find((i) => i.id === id);
+    if (!item?.issue_id || !canMarkDone(item)) return;
+    const prevStatus = resolveInboxIssueStatus(queryClient, wsId, item);
+    if (!prevStatus) return;
+    const label = clearedLabelForItem(item);
+    const key = inboxRowKey(item);
+    const href = inboxRowHref(wsPaths, item);
+    const wasSelected = key === selectedKey;
+    const issueId = item.issue_id;
+    complete({
+      id: item.id,
+      issueId,
+      prevStatus,
+      label,
+      returnHref: wasSelected ? href : undefined,
+    }, (actionId) => advanceSelectionPast(id, listedItems, {
+      kind: "done_archived",
+      actionId,
+      itemId: item.id,
+      issueId,
+      prevStatus,
+      key,
+      label,
+      href,
+      clearedAt: Date.now(),
+    }));
+  };
+
   const unsubscribable = useInboxUnsubscribable(wsId);
   const unsubscribeArchive = useUnsubscribeArchive();
   const handleUnsubscribeArchive = (id: string, scope: InboxUnsubscribeScope = "issue") => {
@@ -849,6 +890,7 @@ function MessageInbox() {
   // the selection and toasts exactly like the row actions do.
   const commandBarHandlersRef = useRef({
     handleArchive,
+    handleMarkDoneArchive,
     handleMarkUnread,
     handleMarkAllRead,
     handleArchiveAllRead,
@@ -856,23 +898,28 @@ function MessageInbox() {
   useEffect(() => {
     commandBarHandlersRef.current = {
       handleArchive,
+      handleMarkDoneArchive,
       handleMarkUnread,
       handleMarkAllRead,
       handleArchiveAllRead,
     };
   });
   const commandBarItem = isArchivedView ? null : selected;
+  const commandBarCanMarkDone = !!commandBarItem && !settledRow && canMarkDone(commandBarItem);
   useRegisterCommandBarContext(
     useMemo(
       () => ({
         kind: "inbox",
         item: commandBarItem,
         archive: (id: string) => commandBarHandlersRef.current.handleArchive(id),
+        markDone: commandBarCanMarkDone
+          ? (id: string) => commandBarHandlersRef.current.handleMarkDoneArchive(id)
+          : undefined,
         markUnread: (id: string) => commandBarHandlersRef.current.handleMarkUnread(id),
         markAllRead: () => commandBarHandlersRef.current.handleMarkAllRead(),
         archiveAllRead: () => commandBarHandlersRef.current.handleArchiveAllRead(),
       }),
-      [commandBarItem],
+      [commandBarItem, commandBarCanMarkDone],
     ),
   );
 
@@ -1004,6 +1051,8 @@ function MessageInbox() {
         onMarkRead: handleMarkRead,
         onMarkUnread: handleMarkUnread,
         onAction: isArchivedView ? handleUnarchive : handleArchive,
+        onMarkDone: handleMarkDoneArchive,
+        canMarkDone,
         onDelete: (id) => setDeleteTarget(selectionItems.find((item) => item.id === id) ?? null),
         onUnsubscribeArchive: handleUnsubscribeArchive,
         canUnsubscribe: unsubscribable,
@@ -1122,6 +1171,7 @@ function MessageInbox() {
         <InboxArchivedBar onRestore={() => handleUnarchive(detailItem.id)} />
       ) : (
         <IssueInboxBar
+          complete={complete}
           issueId={issueId}
           movingOn={detailSwapping}
           isSnoozedView={isSnoozedView}
@@ -1131,6 +1181,7 @@ function MessageInbox() {
       ),
     menuItems: () => (
       <IssueInboxMoreMenuItems
+        complete={complete}
         issueId={issueId}
         isSnoozedView={isSnoozedView}
         isArchivedView={isArchivedView}

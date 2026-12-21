@@ -30,6 +30,8 @@ const translations = {
       downloading: "Downloading v{{version}}",
       check_now: "Check now",
       checking: "Checking",
+      notif_ready: "Ready v{{version}}",
+      notif_restart: "Restart now",
       open_download_page: "Download page",
     },
   },
@@ -93,6 +95,14 @@ describe("UpdatesSettingsTab", () => {
         onUpdateDownloaded: () => vi.fn(),
       },
     });
+  });
+
+  it("offers restart for an update downloaded before the tab opened", async () => {
+    window.updater.getDownloadState = async () => ({ status: "downloaded", version: "1.2.4" });
+    render(<UpdatesSettingsTab />);
+    fireEvent.click(await screen.findByRole("button", { name: "Restart now" }));
+    expect(mocks.installUpdate).toHaveBeenCalledOnce();
+    expect(mocks.downloadUpdate).not.toHaveBeenCalled();
   });
 
   it("loads the persisted preference and saves changes from the switch", async () => {

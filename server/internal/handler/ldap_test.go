@@ -220,7 +220,7 @@ func TestLDAPCredentialBoundaryAndTaskStopControl(t *testing.T) {
 	}
 	_, e = h.TaskService.FinalizeTaskClaim(context.Background(), otherTask, db.CreateTaskTokenParams{
 		TokenHash: auth.HashToken(raw), TaskID: otherTask.ID, AgentID: otherTask.AgentID, WorkspaceID: parseUUID(f.WorkspaceID), UserID: parseUUID(a.User.ID), ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-	}, nil, false, func(_ *db.Queries, token *db.CreateTaskTokenParams) error {
+	}, service.CommentDeliveryReceipt{}, false, func(_ *db.Queries, token *db.CreateTaskTokenParams) error {
 		token.UserID = parseUUID(a.User.ID)
 		return nil
 	}, nil)

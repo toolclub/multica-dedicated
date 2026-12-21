@@ -34,6 +34,7 @@ func applyExecutionReceipt(req *http.Request, daemonToken string) {
 	allowed := req.URL.Path == "/api/daemon/tasks/"+r.TaskID+"/complete" ||
 		req.URL.Path == "/api/daemon/tasks/"+r.TaskID+"/fail" ||
 		req.URL.Path == "/api/daemon/tasks/"+r.TaskID+"/cancel-ack" ||
+		req.URL.Path == "/api/daemon/tasks/"+r.TaskID+"/process-cleanup-confirmed" ||
 		req.URL.Path == "/api/daemon/tasks/"+r.TaskID+"/messages"
 	if !allowed {
 		return
@@ -72,6 +73,7 @@ func (d *Daemon) reportTaskCancelled(ctx context.Context, taskID string, ack Tas
 		errorMessage: ack.ErrorMessage, failureReason: ack.FailureReason,
 		retiredSessionID:        ack.RetiredSessionID,
 		processCleanupConfirmed: ack.ProcessCleanupConfirmed,
+		processCleanupCheck:     ack.ProcessCleanupCheck,
 	})
 }
 

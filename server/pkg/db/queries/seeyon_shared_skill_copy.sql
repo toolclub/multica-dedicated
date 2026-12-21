@@ -36,6 +36,7 @@ JOIN agent_skill ask ON ask.skill_id = s.id
 JOIN agent a ON a.id = ask.agent_id
 WHERE s.id = sqlc.arg('skill_id')
   AND s.workspace_id <> sqlc.arg('workspace_id')
+  AND s.visibility = 'workspace'
   AND a.archived_at IS NULL
   AND (
     a.is_global
@@ -47,7 +48,7 @@ WHERE s.id = sqlc.arg('skill_id')
     )
   )
 ORDER BY (a.workspace_id = s.workspace_id) DESC, a.is_global DESC, a.created_at ASC, a.id ASC
-LIMIT 1;
+LIMIT 1 FOR SHARE OF s;
 
 -- name: ListSharedSkillCopyFileSizes :many
 -- Metadata-only pre-flight for the copy cap (CP-10), step 1 of the three-step

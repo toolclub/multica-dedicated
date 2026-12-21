@@ -86,6 +86,7 @@ describe("credential-sharing confirmation client coverage", () => {
     expect(CREDENTIAL_CONFIRMATION_GATED_ENDPOINTS.map((endpoint) => `${endpoint.method} ${endpoint.path}`).sort())
       .toEqual([
         "POST /api/chat/sessions/{sessionId}/messages",
+        "POST /api/comments/{commentId}/question-answer",
         "POST /api/comments/{commentId}/sub-issues",
         "POST /api/docs/{docId}/comments",
         "POST /api/issues",

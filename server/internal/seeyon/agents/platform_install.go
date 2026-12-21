@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -110,6 +111,10 @@ func ensurePlatformSkill(ctx context.Context, q *db.Queries, op Operation, spec 
 	for _, name := range names {
 		existing, err := q.GetSkillByWorkspaceAndName(ctx, db.GetSkillByWorkspaceAndNameParams{WorkspaceID: w, Name: name})
 		if err == nil {
+			// A name match must not silently bind a member-only library skill.
+			if existing.Visibility != "workspace" {
+				continue
+			}
 			match, e := platformSkillMatches(ctx, q, existing, files)
 			if e != nil {
 				return db.Skill{}, e
@@ -129,7 +134,7 @@ func ensurePlatformSkill(ctx context.Context, q *db.Queries, op Operation, spec 
 		if len(match) != 2 || yaml.Unmarshal([]byte(match[1]), &header) != nil {
 			return db.Skill{}, problem(400, "invalid_platform_capabilities")
 		}
-		created, err := q.CreateSkill(ctx, db.CreateSkillParams{WorkspaceID: w, Name: name, Description: header.Description, Content: files[0].Content, Config: []byte(`{}`), CreatedBy: u})
+		created, err := q.CreateSkill(ctx, db.CreateSkillParams{Visibility: "workspace", VisibleTo: []pgtype.UUID{}, WorkspaceID: w, Name: name, Description: header.Description, Content: files[0].Content, Config: []byte(`{}`), CreatedBy: u})
 		if err != nil {
 			return db.Skill{}, err
 		}

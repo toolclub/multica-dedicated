@@ -22,7 +22,8 @@ export const CREDENTIAL_CONFIRMATION_CODE = "credential_sharing_confirmation_req
  *
  * The server emits this refusal from its credential-assembly seam plus a few
  * write-before-enqueue preflights (issue create/assign/batch, comment
- * create/edit, doc discussion, quick action, quick create, context sub-issue, rerun and chat).
+ * create/edit, question answer, doc discussion, quick action, quick create,
+ * context sub-issue, rerun and chat).
  * A new server gate without a wrapped client method makes the feature
  * unusable for the people it targets — the UI would receive a 409 it cannot
  * turn into a confirmation prompt. `credential-confirmation-coverage.test.ts`
@@ -34,6 +35,7 @@ export const CREDENTIAL_CONFIRMATION_GATED_ENDPOINTS = [
   { method: "POST", path: "/api/issues/{id}/comments", client: "createComment" },
   { method: "PUT", path: "/api/comments/{commentId}", client: "updateComment" },
   { method: "POST", path: "/api/issues/quick-create", client: "quickCreateIssue" },
+  { method: "POST", path: "/api/comments/{commentId}/question-answer", client: "answerCommentQuestion" },
   { method: "POST", path: "/api/comments/{commentId}/sub-issues", client: "createCommentSubIssue" },
   { method: "POST", path: "/api/issues", client: "createIssue" },
   { method: "PUT", path: "/api/issues/{id}", client: "updateIssue" },

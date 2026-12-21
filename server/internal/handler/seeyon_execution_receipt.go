@@ -86,7 +86,8 @@ func (h *Handler) validateExecutionReceipt(w http.ResponseWriter, r *http.Reques
 		return true
 	}
 	suffix := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-	if r.Method != http.MethodPost || (suffix != "complete" && suffix != "fail" && suffix != "cancel-ack" && suffix != "messages") {
+	stopReceipt := suffix == "cancel-ack" || suffix == "process-cleanup-confirmed"
+	if r.Method != http.MethodPost || (suffix != "complete" && suffix != "fail" && !stopReceipt && suffix != "messages") {
 		writeError(w, http.StatusBadRequest, "execution receipt is not valid for this operation")
 		return false
 	}
@@ -112,7 +113,7 @@ func (h *Handler) validateExecutionReceipt(w http.ResponseWriter, r *http.Reques
 	}
 	// The middleware already verified this signature and exact dispatch. A
 	// revoked execution can stop before its first renewal created a lease row.
-	if suffix == "cancel-ack" && !signed {
+	if stopReceipt && !signed {
 		// A stopped originator may no longer be authorized. A valid daemon can
 		// acknowledge its old dispatch, but this never grants permission to run.
 		lease, lookupErr := h.Queries.SeeyonGetExecutionLease(r.Context(), db.SeeyonGetExecutionLeaseParams{WorkspaceID: task.WorkspaceID, TaskID: task.ID})
@@ -136,7 +137,7 @@ func (h *Handler) validateExecutionReceipt(w http.ResponseWriter, r *http.Reques
 				return false
 			}
 		}
-	} else if suffix != "cancel-ack" {
+	} else if !stopReceipt {
 		binding, authErr := h.LDAP.AuthorizeTask(r.Context(), task)
 		if authErr != nil {
 			ldapError(w, authErr)

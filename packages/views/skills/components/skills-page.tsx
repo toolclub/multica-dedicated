@@ -55,6 +55,7 @@ import {
 } from "../../layout/collection-list";
 import { canEditSkill } from "../hooks/use-can-edit-skill";
 import { SkillsIntro } from "./skills-intro";
+import { SkillRestrictedMarker } from "./skill-restricted-marker";
 import { originSourceUrl, originVersion, readOrigin } from "../lib/origin";
 import {
   matchesSkillSearch,
@@ -100,14 +101,17 @@ function NameCell({ row }: { row: SkillRow }) {
       icon={<SkillIcon className="size-4 shrink-0 text-muted-foreground" />}
       title={skill.name}
       badges={
-        !canEdit && (
-          <Tooltip>
-            <TooltipTrigger
-              render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
-            />
-            <TooltipContent>{t(($) => $.table.lock_tooltip)}</TooltipContent>
-          </Tooltip>
-        )
+        <>
+          <SkillRestrictedMarker skill={skill} />
+          {!canEdit && (
+            <Tooltip>
+              <TooltipTrigger
+                render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
+              />
+              <TooltipContent>{t(($) => $.table.lock_tooltip)}</TooltipContent>
+            </Tooltip>
+          )}
+        </>
       }
       description={skill.description || undefined}
     />

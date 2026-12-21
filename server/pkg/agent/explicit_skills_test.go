@@ -25,27 +25,26 @@ func testSkillInvocation(t *testing.T) *SkillInvocation {
 	}
 }
 
-// TestExplicitSkillsIssueTurnClaudeBlocks pins the issue-comment shape: the
-// daemon keeps the issue context and reply routing in PlatformPrompt
-// and carries the stripped member
-// comment as UserMessage, so the trailing slash block never drops the reply
-// routing or ships an empty user ask.
 func TestExplicitSkillsIssueTurnClaudeBlocks(t *testing.T) {
 	s := &SkillInvocation{
-		Prompt:      "Issue context\n[NEW COMMENT]\n> please review\nreply with --parent comment-trigger",
-		UserMessage: "please review",
+		Prompt:         "Issue context\n[NEW COMMENT]\n> /review-code please review\nreply with --parent comment-trigger",
+		PlatformPrompt: "Issue context\n[NEW COMMENT]\n> [see command]\nreply with --parent comment-trigger",
+		UserMessage:    "please review",
 		Skills: []ExplicitSkill{
 			{Name: "review-code", Directory: filepath.Join(t.TempDir(), "review-code"), Body: "FIRST BODY"},
 			{Name: "second", Directory: filepath.Join(t.TempDir(), "second"), Body: "SECOND BODY"},
 		},
 	}
-	s.PlatformPrompt = "Issue context\n[NEW COMMENT]\n> (see skill command)\nreply with --parent comment-trigger"
 	blocks := s.claudeTextBlocks(map[string]bool{"review-code": true})
 	if len(blocks) != 2 || blocks[1] != "/review-code please review" {
 		t.Fatalf("trailing block must carry the member ask: %q", blocks)
 	}
-	if !strings.Contains(blocks[0], "--parent comment-trigger") || !strings.Contains(blocks[0], "SECOND BODY") {
-		t.Fatalf("platform block lost routing or injected skill: %q", blocks[0])
+	if strings.Contains(blocks[0], "please review") || !strings.Contains(blocks[0], "--parent comment-trigger") || !strings.Contains(blocks[0], "SECOND BODY") {
+		t.Fatalf("unexpected platform block: %q", blocks[0])
+	}
+	blocks = s.claudeTextBlocks(map[string]bool{"second": true})
+	if len(blocks) != 1 || blocks[0] != s.FallbackPrompt() || strings.Count(blocks[0], s.UserMessage) != 1 {
+		t.Fatalf("missing first command must restore the full request: %q", blocks)
 	}
 }
 
@@ -63,8 +62,8 @@ func TestClaudeSkillCommandBlockSpacing(t *testing.T) {
 		t.Fatalf("whitespace-only ask must not leave a trailing space: %q", blocks[1])
 	}
 	s.UserMessage = "/review-code review this"
-	if blocks := s.claudeTextBlocks(available); blocks[1] != "/review-code review this" {
-		t.Fatalf("duplicated the selected command: %q", blocks)
+	if blocks := s.claudeTextBlocks(available); blocks[1] != "/review-code /review-code review this" {
+		t.Fatalf("dropped a literal slash command from the arguments: %q", blocks)
 	}
 	s.UserMessage = "  padded ask  "
 	if blocks := s.claudeTextBlocks(available); blocks[1] != "/review-code padded ask" {

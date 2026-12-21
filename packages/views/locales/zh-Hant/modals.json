@@ -89,6 +89,18 @@
     "create_will_start": "建立後 {{name}} 會立即開始工作。",
     "create_will_start_squad": "建立後 {{name}} 的隊長會評估並開始安排任務。",
     "create_parked": "已指派——在待規劃中不會開始工作。",
+    "title_assign_parked": "任務仍在「{{status}}」中",
+    "assign_parked_single": "將這個任務指派給 {{name}}。處於「{{status}}」時智能體不會自動開始。",
+    "keep_parked": "僅指派，留在{{status}}",
+    "move_todo_and_start": "移至待辦並開始",
+    "title_assign_batch_parked": "所選任務均在暫存狀態中",
+    "assign_batch_all_parked": "選中的 {{count}} 個任務均處於暫存狀態。指派給 {{name}} 後預設不會自動開始。",
+    "keep_batch_parked": "僅指派，保持暫存",
+    "assign_batch_mixed": "將 {{count}} 個任務指派給 {{name}}。其中 {{parkedCount}} 個處於暫存狀態，預設不會自動開始。",
+    "promote_batch_parked_checkbox": "同時將這 {{parkedCount}} 個暫存任務移至「待辦」並開始",
+    "confirm_assign_and_move": "指派並移至待辦",
+    "create_parked_status": "已指派給 {{name}}，但「{{status}}」為暫存狀態，不會自動開始。",
+    "switch_to_todo": "改為待辦",
     "variable_missing": "这个智能体需要以下个人变量：{{names}}。指派会保存，但在「设置 → 我的变量」中配置之前不会启动运行。",
     "variable_conflict": "以下变量名与该智能体自身的环境变量同名：{{names}}。需要智能体所有者改名或移除自身定义后，运行才能开始。"
   },
@@ -269,7 +281,11 @@
       "sub_issue_of": "作為 {{identifier}} 的子任務",
       "error_missing_variables": "该智能体需要你在「我的变量」里配置：{{variables}}。请到 设置 → 我的变量 配置后重试。",
       "error_variable_conflict": "变量名与智能体自身环境冲突：{{variables}}。请改掉其中一个名字后重试。"
-    }
+    },
+    "submit_parked": "建立並暫存",
+    "toast_created_parked": "已建立任務（暫存於{{status}}）",
+    "toast_move_todo_and_start": "移至待辦並開始",
+    "toast_created_suppressed": "已建立任務（未啟動執行）"
   },
   "mark_duplicate": {
     "title": "標記為重複",

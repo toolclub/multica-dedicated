@@ -926,3 +926,24 @@ func TestCreateAgentAttachesLocalSkillDisabled(t *testing.T) {
 		t.Fatalf("local skill %s is enabled, want disabled", skillID)
 	}
 }
+
+func TestSharedAgentCopyDoesNotExportRestrictedSkill(t *testing.T) {
+	fx := seedSharedSkillCopyFixture(t, "copy-restricted", "members-only-skill")
+	dbfx.Exec(t, "UPDATE skill SET visibility='members' WHERE id=$1", fx.skillID)
+	callCreateAgentCopy(t, "copy-restricted", fx.skillID).Want(http.StatusBadRequest)
+	if countAgentRows(t, "copy-restricted") != 0 || countReceiverSkillRows(t, "members-only-skill") != 0 {
+		t.Fatal("a restricted skill or its partial agent crossed workspaces")
+	}
+	var listed []AgentResponse
+	testutil.Call(t, testHandler.ListAgents, newRequest(http.MethodGet, "/api/agents", nil)).Want(http.StatusOK).JSON(&listed)
+	for _, agent := range listed {
+		if agent.ID != fx.agentID {
+			continue
+		}
+		if len(agent.Skills) != 1 || !agent.Skills[0].Restricted || agent.Skills[0].Description != "" {
+			t.Fatal("receiver may only see a restricted skill's name and binding")
+		}
+		return
+	}
+	t.Fatal("shared agent missing from receiver list")
+}

@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/projectaccess"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/seeyon/sharing"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -82,112 +82,7 @@ func (h *Handler) canInvokeAgent(ctx context.Context, agent db.Agent, actorType,
 // invokeAgentDecision is canInvokeAgent's pure verdict, split out so the gate has
 // exactly one place to observe a denial from.
 func (h *Handler) invokeAgentDecision(ctx context.Context, agent db.Agent, actorType, actorID, originatorUserID, workspaceID string) bool {
-	effectiveUser := actorID
-	if actorType != "member" {
-		// agent / system: never trust the immediate principal, only the
-		// resolved human originator at the top of the chain.
-		effectiveUser = originatorUserID
-	}
-
-	shared := agent.WorkspaceID.Valid && uuidToString(agent.WorkspaceID) != workspaceID
-	isWorkspaceMember := false
-	if effectiveUser != "" {
-		m, err := h.getWorkspaceMember(ctx, effectiveUser, workspaceID)
-		if errors.Is(err, pgx.ErrNoRows) && shared && effectiveUser == uuidToString(agent.OwnerID) {
-			// seeyon: publisher access is still subject to the receiving workspace policy.
-			err = nil
-		}
-		if errors.Is(err, pgx.ErrNoRows) {
-			// The human behind the chain has left the workspace. Nothing
-			// they started may trigger new runs, including a server-side
-			// replay of comments their agent posted while they were a
-			// member, so the workspace-internal exception below must not
-			// stand in for them.
-			return false
-		}
-		if err != nil {
-			return false
-		}
-		// Guests never run agents (MUL-9420), not even one they owned
-		// before becoming a guest.
-		if projectaccess.IsGuestRole(m.Role) {
-			return false
-		}
-		isWorkspaceMember = true
-	}
-	// seeyon: 经共享到达的智能体由统一准入判定单独裁决，并**就此返回**——
-	// 不再往下走发布方自己的 permission_mode / invocation_targets（spec FR4/FR5，
-	// grill D3：经共享到达一律对本工作区全员可用，忽略发布方 permission_mode）。
-	// 判定里已经涵盖：工作区策略 → 全局智能体（仅策略可否决）→ 共享记录状态 →
-	// 内建例外（仅分享人可用）。
-	// 此前这里只做"否决"，随后仍会被 permission_mode 的 deny-by-default 拦下，
-	// 于是 private 权限的共享在接收方"看得见调不动"，而成员侧投影又说可用
-	// （同一问题两个结论）。
-	if shared {
-		// seeyon: an archived shared agent is refused by every entry point. It
-		// is a precondition rather than a Decide branch because the verdict's
-		// order is frozen (spec AD-1); the service-layer gate applies the same
-		// precondition, so both predicates agree.
-		if agent.ArchivedAt.Valid {
-			h.Metrics.RecordSharingAdmission("deny", "archived")
-			return false
-		}
-		adapter := &sharing.Adapter{Queries: h.Queries}
-		decision := adapter.Outcome(ctx, agent, workspaceID, effectiveUser)
-		outcome := "deny"
-		if decision.Allowed {
-			outcome = "allow"
-		}
-		h.Metrics.RecordSharingAdmission(outcome, decision.Reason)
-		return decision.Allowed
-	}
-
-	// The agent owner may always invoke their own agent.
-	if effectiveUser != "" && uuidToString(agent.OwnerID) == effectiveUser {
-		return true
-	}
-
-	if agent.PermissionMode != "public_to" {
-		// private (or any unknown mode) is deny-by-default: no admin bypass,
-		// no A2A bypass. Only the owner branch above passes.
-		return false
-	}
-
-	targets, err := h.Queries.ListAgentInvocationTargets(ctx, agent.ID)
-	if err != nil {
-		return false
-	}
-
-	// Agents and system triggers are workspace-internal principals: a
-	// workspace target admits them even when no human originator resolved.
-	// This is a DELIBERATE, product-approved exception (MUL-3963): webhook /
-	// system / workspace-wide automation must be able to trigger a
-	// `public_to workspace` agent even though there is no human at the top of
-	// the chain. It is scoped tightly — it ONLY relaxes the *workspace* target.
-	// member/team targets still require a resolved human originator to match,
-	// so an unattributed agent/system trigger FAILS CLOSED against a
-	// member-/team-scoped private-ish allow-list and can never smuggle itself
-	// onto someone's specific-people grant.
-	workspaceBroad := actorType == "agent" || actorType == "system"
-
-	for _, t := range targets {
-		switch t.TargetType {
-		case "workspace":
-			if isWorkspaceMember || workspaceBroad {
-				return true
-			}
-		case "member":
-			// Requires a resolved human. agent/system triggers with no
-			// originator (effectiveUser == "") never match here — fail closed.
-			if effectiveUser != "" && uuidToString(t.TargetID) == effectiveUser {
-				return true
-			}
-		case "team":
-			// Reserved: team membership does not exist yet in V1, so team
-			// targets never admit anyone (also fail-closed for system/agent).
-		}
-	}
-	return false
+	return agentinvoke.Allowed(ctx, h.Queries, agent, actorType, actorID, originatorUserID, workspaceID, h.Metrics.RecordSharingAdmission)
 }
 
 // canAccessPrivateAgent gates the VIEW surfaces (list/detail navigation, chat

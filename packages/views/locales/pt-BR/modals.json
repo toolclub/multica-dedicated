@@ -89,6 +89,18 @@
     "create_will_start": "{{name}} começará a trabalhar logo após a criação.",
     "create_will_start_squad": "O líder de {{name}} revisará e começará a atribuir o trabalho logo após a criação.",
     "create_parked": "Atribuída — não começará a trabalhar em Backlog.",
+    "title_assign_parked": "A tarefa está em {{status}}",
+    "assign_parked_single": "Atribuir esta tarefa a {{name}}. Agentes ficam pausados enquanto ela estiver em {{status}}.",
+    "keep_parked": "Atribuir em {{status}}",
+    "move_todo_and_start": "Mover para A fazer e iniciar",
+    "title_assign_batch_parked": "As tarefas estão em status pausados",
+    "assign_batch_all_parked": "Todas as {{count}} tarefas selecionadas estão pausadas. Atribuir {{name}} não as iniciará automaticamente.",
+    "keep_batch_parked": "Atribuir e manter pausadas",
+    "assign_batch_mixed": "Atribuir {{count}} tarefas a {{name}}. {{parkedCount}} estão pausadas e não iniciarão automaticamente.",
+    "promote_batch_parked_checkbox": "Mover também essas {{parkedCount}} tarefas para A fazer e iniciar",
+    "confirm_assign_and_move": "Atribuir e mover para A fazer",
+    "create_parked_status": "Atribuída a {{name}}, mas {{status}} está pausado e não iniciará automaticamente.",
+    "switch_to_todo": "Mudar para A fazer",
     "variable_missing": "This agent needs personal variables you haven't configured: {{names}}. The assignment is saved, but no run will start until you add them under Settings → My variables.",
     "variable_conflict": "These names clash with the agent's own environment: {{names}}. The agent owner must rename its own definition before a run can start."
   },
@@ -270,7 +282,11 @@
       "sub_issue_of": "Subtarefa de {{identifier}}",
       "error_missing_variables": "This agent needs your personal variables: {{variables}}. Configure them in Settings → My variables, then retry.",
       "error_variable_conflict": "The referenced variable names clash with the agent's own environment: {{variables}}. Rename one and retry."
-    }
+    },
+    "submit_parked": "Criar e pausar",
+    "toast_created_parked": "Tarefa criada (pausada em {{status}})",
+    "toast_move_todo_and_start": "Mover para A fazer e iniciar",
+    "toast_created_suppressed": "Tarefa criada (não iniciada)"
   },
   "mark_duplicate": {
     "title": "Marcar como duplicada",

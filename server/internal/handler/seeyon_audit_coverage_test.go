@@ -564,7 +564,7 @@ func TestSeeyonQueuedCommentCredentialsFollowOriginator(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				result := testHandler.mergeCommentIntoPendingTask(t.Context(), db.Issue{WorkspaceID: parseUUID(testWorkspaceID), ID: parseUUID(issue)}, commentAgentTrigger{Agent: agent, Source: commentTriggerSourceIssueAssignee}, parseUUID(c2), pgtype.Text{})
+				result := testHandler.mergeCommentIntoPendingTask(t.Context(), db.Issue{WorkspaceID: parseUUID(testWorkspaceID), ID: parseUUID(issue)}, commentAgentTrigger{Agent: agent, Source: commentTriggerSourceIssueAssignee}, commentDeliveryRecordForTest(t, parseUUID(c2), agent.ID), pgtype.Text{})
 				if result != commentMergeSucceeded {
 					t.Fatalf("merge result=%d", result)
 				}

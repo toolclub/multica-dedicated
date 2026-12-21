@@ -105,12 +105,25 @@ test("通讯录研发流程可从父任务和子任务直接验收，两项 MR �
   const accept=async(id:string)=>{
     await showCard(id);
     await card(id).getByRole("button",{name:acceptName}).click();
+    // Wait for the new set of pending steps before choosing another branch.
+    // An item can move from the overflow selector to a button after acceptance.
+    await expect(card(id)).toHaveCount(0);
   };
   await expect(map.locator(".react-flow__node")).toHaveCount(14);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const subtaskName=translated(en.progress.viewSubtask,zh.progress.viewSubtask);
   const graphLink=map.locator('.react-flow__node[data-id="product_design"]').getByRole("link",{name:subtaskName});
-  await expect(graphLink).toHaveAttribute("href",new URL(url(child.product_design)).pathname);
+  // Links may use an issue identifier after the graph resolves its children.
+  // Check the workspace and the actual target in both route formats.
+  const expectChildLink = async (link: Locator, issueId: string) => {
+    await expect(link).toHaveAttribute("href", /.+/);
+    const target = new URL((await link.getAttribute("href"))!, origin);
+    expect(target.origin).toBe(origin);
+    const key = target.pathname.split("/").pop()!;
+    expect(target.pathname).toBe(new URL(url(key)).pathname);
+    expect((await request("/api/issues/" + key)).id).toBe(issueId);
+  };
+  await expectChildLink(graphLink, child.product_design);
   await map.getByRole("combobox",{name:/节点详情|Node details/i}).selectOption("product_design");
   const [fromGraph]=await Promise.all([context.waitForEvent("page"),graphLink.click()]);
   await expect(fromGraph.getByTestId("workflow-child-progress")).toBeVisible();
@@ -127,7 +140,7 @@ test("通讯录研发流程可从父任务和子任务直接验收，两项 MR �
   for(const id of ["frontend_design","backend_design","test_design"]) await accept(id);
   await accept("design_merge");
   const directLink=card("human_clarification").getByRole("link",{name:subtaskName});
-  await expect(directLink).toHaveAttribute("href",new URL(url(child.human_clarification)).pathname);
+  await expectChildLink(directLink, child.human_clarification);
   const [childPage]=await Promise.all([context.waitForEvent("page"),directLink.click()]);
   const childProgress=childPage.getByTestId("workflow-child-progress");
   await childProgress.getByRole("button",{name:translated(en.progress.addNote,zh.progress.addNote)}).click();
@@ -222,7 +235,9 @@ test("通讯录研发流程可从父任务和子任务直接验收，两项 MR �
   expect(await runs()).toHaveLength(0);
   await childPage.goto(url(secondReview.identifier));
   await expect(childPage.getByTestId("workflow-child-progress")).toBeVisible();
-  await childPage.getByTestId("workflow-child-progress").getByRole("button",{name:acceptName}).click();
+  await childPage.getByTestId("workflow-child-progress").getByRole("button", {
+    name: translated(en.progress.advance, zh.progress.advance),
+  }).click();
   await expect.poll(async()=>(await node("mr_review_second")).state).toBe("accepted");
   await expect.poll(async()=>(await runs()).length,{timeout:45000}).toBe(1);
   await expect.poll(async()=>(await runs())[0]?.status,{timeout:60000}).toBe("completed");

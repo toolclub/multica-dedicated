@@ -42,7 +42,7 @@ func (h *Handler) ConfigureSeeyonAgents(pool *pgxpool.Pool) {
 				event = protocol.EventAgentStatus
 			}
 			response := h.agentToResponse(a)
-			if err := h.attachAgentSkills(ctx, &response, a.ID); err != nil {
+			if err := h.attachAgentSkillsFor(ctx, &response, a.ID, skillViewer{}); err != nil {
 				slog.Warn("agent plaza skill notification unavailable", "agent_id", uuidToString(a.ID), "error", err)
 			}
 			h.publish(event, uuidToString(a.WorkspaceID), "member", user, map[string]any{"agent": broadcastAgentResponse(response)})

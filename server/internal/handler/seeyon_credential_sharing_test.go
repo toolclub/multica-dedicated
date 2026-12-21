@@ -262,6 +262,7 @@ func TestCommentSharedAgentCredentialSharingConfirmation(t *testing.T) {
 	requireCredentialSharingConfirmation(t, recvWS)
 	setConfirmationVariable(t, "SHARE_TOKEN", "share-secret")
 	issueID := dbfx.Issue(t, "credential confirmation comment", testutil.Cols{"workspace_id": recvWS})
+	key := newCommentIdempotencyKey(t)
 
 	post := func(confirm bool) *httptest.ResponseRecorder {
 		t.Helper()
@@ -270,6 +271,7 @@ func TestCommentSharedAgentCredentialSharingConfirmation(t *testing.T) {
 		})
 		req = withURLParam(req, "id", issueID)
 		req = withWorkspaceMemberContext(t, req, recvWS)
+		req.Header.Set(commentIdempotencyKeyHeader, key)
 		if confirm {
 			req.Header.Set(sharing.ConfirmationHeader, "1")
 		}
@@ -1267,5 +1269,168 @@ func TestCredentialConfirmationMetricCountsOneDecision(t *testing.T) {
 	}
 	if got["confirmed"] != 1 {
 		t.Fatalf("confirmed counter = %v, want 1 (one click, two gate evaluations)", got["confirmed"])
+	}
+}
+
+func TestAgentQuestionSharedConfirmationBeforeAnswer(t *testing.T) {
+	wireVariables(t)
+	ws, agent := seedConfirmationAgent(t, "cred-question", "use $SHARE_TOKEN")
+	requireCredentialSharingConfirmation(t, ws)
+	setConfirmationVariable(t, "SHARE_TOKEN", "synthetic-test-value")
+	var publisher, runtimeID string
+	dbfx.QueryRow(t, "SELECT workspace_id,runtime_id FROM agent WHERE id=$1", agent).Scan(&publisher, &runtimeID)
+	dbfx.Exec(t, "UPDATE agent_runtime SET daemon_id='shared-question' WHERE id=$1", runtimeID)
+	issue := dbfx.Issue(t, "Shared question", testutil.Cols{"workspace_id": ws})
+	payload, err := json.Marshal(exportQuestionBody("")["question"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	question := dbfx.Comment(t, issue, "Which orders?", testutil.Cols{"workspace_id": ws, "author_id": agent, "author_type": "agent", "question": payload})
+	dbfx.Cleanup(t, "DELETE FROM comment_delivery_obligation WHERE issue_id=$1", issue)
+	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", issue)
+	dbfx.Cleanup(t, "DELETE FROM comment WHERE issue_id=$1 AND parent_id=$2", issue, question)
+	answer := func(confirmed bool) *testutil.Response {
+		req := newRequest(http.MethodPost, "/api/comments/"+question+"/question-answer", map[string]any{"answers": []map[string]any{{"question_id": "scope", "option_ids": []string{"filtered"}}}})
+		if confirmed {
+			req.Header.Set(sharing.ConfirmationHeader, "1")
+		}
+		return testutil.Call(t, testHandler.AnswerCommentQuestion, withWorkspaceMemberContext(t, withURLParam(req, "commentId", question), ws))
+	}
+	var refusal struct {
+		Code string `json:"code"`
+	}
+	answer(false).Want(http.StatusConflict).JSON(&refusal)
+	if refusal.Code != credentialSharingConfirmationCode || countComments(t, issue) != 1 || countIssueTasks(t, issue) != 0 {
+		t.Fatal("credential confirmation must precede all writes")
+	}
+	var res AnswerCommentQuestionResponse
+	answer(true).Want(http.StatusCreated).JSON(&res)
+	if !res.AgentStarted || questionTaskCount(t, issue, agent) != 1 {
+		t.Fatal("confirmed reply should start exactly the asking agent")
+	}
+	_, overlay := issueTaskWithOverlay(t, issue)
+	values, err := testHandler.Variables.OpenOverlay(overlay)
+	if err != nil || values["SHARE_TOKEN"] != "synthetic-test-value" {
+		t.Fatal("the confirmed run is missing the sender's variable")
+	}
+	var claim struct {
+		Task *AgentTaskResponse `json:"task"`
+	}
+	claimForPolicyTest(t, publisher, runtimeID, "shared-question").Want(http.StatusOK).JSON(&claim)
+	if claim.Task == nil || claim.Task.WorkspaceID != ws || claim.Task.TriggerCommentContent == "" || !strings.Contains(claim.Task.TriggerCommentContent, "Current filter") {
+		t.Fatal("publisher runtime must receive the receiver's answer")
+	}
+}
+
+func TestNoStartSharedAssignmentDoesNotRequestUnusedCredentials(t *testing.T) {
+	wireVariables(t)
+	ws, agent := seedConfirmationAgent(t, "cred-no-start", "use $SHARE_TOKEN")
+	requireCredentialSharingConfirmation(t, ws)
+	setConfirmationVariable(t, "SHARE_TOKEN", "synthetic-test-value")
+	req := newRequest(http.MethodPost, "/api/issues", map[string]any{"title": "Assign without dispatch", "status": "todo", "assignee_type": "agent", "assignee_id": agent, "suppress_run": true})
+	var out IssueResponse
+	testutil.Call(t, testHandler.CreateIssue, withWorkspaceMemberContext(t, req, ws)).Want(http.StatusCreated).JSON(&out)
+	dbfx.Cleanup(t, "DELETE FROM issue WHERE id=$1", out.ID)
+	if out.AssigneeID == nil || *out.AssigneeID != agent || countIssueTasks(t, out.ID) != 0 {
+		t.Fatal("expected assignment without starting a run")
+	}
+}
+
+// The generic retry queue proves the identity and content of a comment, not
+// consent to send credentials. Never infer the latter from a durable row alone.
+func TestSharedCommentReplayDoesNotInferCredentialConsent(t *testing.T) {
+	wireVariables(t)
+	ws, agent := seedConfirmationAgent(t, "cred-replay", "review with $SHARE_TOKEN")
+	requireCredentialSharingConfirmation(t, ws)
+	setConfirmationVariable(t, "SHARE_TOKEN", "synthetic-test-value")
+	issue := dbfx.Issue(t, "Shared replay", testutil.Cols{"workspace_id": ws})
+	comment := dbfx.Comment(t, issue, "[@Agent](mention://agent/"+agent+") review", testutil.Cols{"workspace_id": ws})
+	dbfx.Cleanup(t, "DELETE FROM comment_delivery_obligation WHERE issue_id=$1", issue)
+	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", issue)
+	ctx := t.Context()
+	row, err := testHandler.Queries.UpsertCommentDeliveryObligation(ctx, commentDeliveryAdmissionForTest(t, db.UpsertCommentDeliveryObligationParams{
+		WorkspaceID: parseUUID(ws), CommentID: parseUUID(comment), AgentID: parseUUID(agent),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	leased, err := testHandler.Queries.TryClaimCommentDeliveryObligation(ctx, db.TryClaimCommentDeliveryObligationParams{WorkspaceID: row.WorkspaceID, CommentID: row.CommentID, AgentID: row.AgentID, CommentRevision: row.CommentRevision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := testHandler.drainCommentDeliveryObligation(ctx, leased); err != nil {
+		t.Fatal(err)
+	}
+	if countIssueTasks(t, issue) != 0 {
+		t.Fatal("a replay without authorization disclosed credentials")
+	}
+}
+
+func TestSharedCommentDrainsConfirmedInputAfterBusyRun(t *testing.T) {
+	wireVariables(t)
+	ws, agent := seedConfirmationAgent(t, "cred-busy-replay", "review with $SHARE_TOKEN")
+	requireCredentialSharingConfirmation(t, ws)
+	setConfirmationVariable(t, "SHARE_TOKEN", "synthetic-test-value")
+	issue := dbfx.Issue(t, "Shared replay", testutil.Cols{"workspace_id": ws, "status": "in_progress", "assignee_type": "agent", "assignee_id": agent})
+	first := dbfx.Comment(t, issue, "Busy run", testutil.Cols{"workspace_id": ws})
+	var publisher, runtimeID string
+	dbfx.QueryRow(t, "SELECT workspace_id,runtime_id FROM agent WHERE id=$1", agent).Scan(&publisher, &runtimeID)
+	dbfx.Exec(t, "UPDATE agent_runtime SET daemon_id='busy-replay' WHERE id=$1", runtimeID)
+	active := dbfx.Task(t, agent, testutil.Cols{"workspace_id": ws, "runtime_id": runtimeID, "issue_id": issue, "trigger_comment_id": first, "originator_user_id": testUserID, "initiator_user_id": testUserID, "accountable_user_id": testUserID, "status": "dispatched", "dispatched_at": testutil.Raw("now()")})
+	dbfx.Cleanup(t, "DELETE FROM comment_delivery_obligation WHERE issue_id=$1", issue)
+	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE issue_id=$1", issue)
+	dbfx.Cleanup(t, "DELETE FROM comment WHERE issue_id=$1 AND parent_id=$2", issue, first)
+	req := newRequest(http.MethodPost, "/api/issues/"+issue+"/comments", map[string]any{"content": "[@Agent](mention://agent/" + agent + ") review this next", "parent_id": first})
+	req.Header.Set(sharing.ConfirmationHeader, "1")
+	var out CommentResponse
+	testutil.Call(t, testHandler.CreateComment, withWorkspaceMemberContext(t, withURLParam(req, "id", issue), ws)).Want(http.StatusCreated).JSON(&out)
+	if len(out.TriggerOutcomes) != 1 || out.TriggerOutcomes[0].Status != DispatchDeferred || countIssueTasks(t, issue) != 1 {
+		t.Fatalf("expected a single pending obligation, got %+v", out.TriggerOutcomes)
+	}
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='completed',completed_at=now(),delivered_comment_ids=ARRAY[trigger_comment_id] WHERE id=$1", active)
+	ctx := t.Context()
+	// A pin bumps only the metadata revision. Re-admitting the same text must
+	// neither replace the original sender nor discard their confirmation.
+	dbfx.Exec(t, "UPDATE comment SET revision=revision+1 WHERE id=$1", out.ID)
+	row, err := testHandler.Queries.UpsertCommentDeliveryObligation(ctx, commentDeliveryAdmissionForTest(t, db.UpsertCommentDeliveryObligationParams{
+		WorkspaceID: parseUUID(ws), CommentID: parseUUID(out.ID), AgentID: parseUUID(agent),
+	}))
+	if err != nil || row.CommentRevision != out.Revision || len(row.SeeyonCredentialConsent) != 64 {
+		t.Fatalf("metadata change lost original consent: %v", err)
+	}
+	drain := func() {
+		t.Helper()
+		leased, err := testHandler.Queries.TryClaimCommentDeliveryObligation(ctx, db.TryClaimCommentDeliveryObligationParams{WorkspaceID: row.WorkspaceID, CommentID: row.CommentID, AgentID: row.AgentID, CommentRevision: row.CommentRevision})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := testHandler.drainCommentDeliveryObligation(ctx, leased); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setConfirmationVariable(t, "OTHER_TOKEN", "new-test-value")
+	dbfx.Exec(t, "UPDATE agent SET instructions='also use $OTHER_TOKEN and $SHARE_TOKEN' WHERE id=$1", agent)
+	drain()
+	if countIssueTasks(t, issue) != 1 {
+		t.Fatal("a new variable was never approved for delivery")
+	}
+	dbfx.Exec(t, "UPDATE agent SET instructions='review with $SHARE_TOKEN' WHERE id=$1", agent)
+	drain()
+	drain()
+	if countIssueTasks(t, issue) != 2 {
+		t.Fatal("confirmed obligation not delivered after busy run")
+	}
+	_, overlay := issueTaskWithOverlay(t, issue)
+	values, err := testHandler.Variables.OpenOverlay(overlay)
+	if err != nil || values["SHARE_TOKEN"] != "synthetic-test-value" {
+		t.Fatal("confirmed retry lost sender's credential")
+	}
+
+	var claim struct {
+		Task *AgentTaskResponse `json:"task"`
+	}
+	claimForPolicyTest(t, publisher, runtimeID, "busy-replay").Want(http.StatusOK).JSON(&claim)
+	if claim.Task == nil || claim.Task.WorkspaceID != ws || !strings.Contains(claim.Task.TriggerCommentContent, "review this next") {
+		t.Fatal("confirmed follow-up was not delivered to the publisher runtime")
 	}
 }

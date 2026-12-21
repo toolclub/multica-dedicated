@@ -38,9 +38,10 @@ type executionControl struct{ Token, Epoch string }
 // controlForPath applies a capability only to the exact task segment. It must
 // never replace another task's credential on a shared daemon client.
 func (c *Client) controlForPath(path, fallback string) string {
-	// GC reconciles prior runs as the daemon, including during a concurrent redelivery.
+	// Cleanup and GC reconcile prior runs as the daemon, even when a task
+	// still has a live control token. Cleanup checks can outlive the lease.
 	endpoint, _, _ := strings.Cut(path, "?")
-	if strings.HasSuffix(endpoint, "/gc-check") {
+	if strings.HasSuffix(endpoint, "/gc-check") || strings.HasSuffix(endpoint, "/process-cleanup-confirmed") {
 		return fallback
 	}
 	parts := strings.Split(endpoint, "/")
