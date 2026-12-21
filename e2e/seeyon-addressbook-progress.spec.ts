@@ -105,6 +105,9 @@ test("通讯录研发流程可从父任务和子任务直接验收，两项 MR �
   const accept=async(id:string)=>{
     await showCard(id);
     await card(id).getByRole("button",{name:acceptName}).click();
+    // Wait for the new set of pending steps before choosing another branch.
+    // An item can move from the overflow selector to a button after acceptance.
+    await expect(card(id)).toHaveCount(0);
   };
   await expect(map.locator(".react-flow__node")).toHaveCount(14);
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -232,7 +235,9 @@ test("通讯录研发流程可从父任务和子任务直接验收，两项 MR �
   expect(await runs()).toHaveLength(0);
   await childPage.goto(url(secondReview.identifier));
   await expect(childPage.getByTestId("workflow-child-progress")).toBeVisible();
-  await childPage.getByTestId("workflow-child-progress").getByRole("button",{name:acceptName}).click();
+  await childPage.getByTestId("workflow-child-progress").getByRole("button", {
+    name: translated(en.progress.advance, zh.progress.advance),
+  }).click();
   await expect.poll(async()=>(await node("mr_review_second")).state).toBe("accepted");
   await expect.poll(async()=>(await runs()).length,{timeout:45000}).toBe(1);
   await expect.poll(async()=>(await runs())[0]?.status,{timeout:60000}).toBe("completed");
